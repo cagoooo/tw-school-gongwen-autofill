@@ -996,7 +996,7 @@
       ? `⏸ 批次歸檔已暫停（已完成 ${doneN}/${total} 件）${state.reason ? '：' + state.reason : ''}`
       : `🗄 批次歸檔進行中：已完成 ${doneN}/${total} 件${state.current ? '，正在處理 ' + state.current : ''}`;
     bar.innerHTML = `<div><b>${msg}</b></div><div style="display:flex;gap:6px;">
-      ${state.paused ? '<button type="button" class="gw-mbtn pri" id="gw-bb-resume">已完成，檢查並續送</button>' : ''}
+      <button type="button" class="gw-mbtn pri" id="gw-bb-resume">${state.paused ? '已完成，檢查並續送' : '▶ 檢查並續送'}</button>
       <button type="button" class="gw-mbtn danger" id="gw-bb-stop">停止批次</button>
     </div>`;
     for (const ev of ['mousedown', 'mouseup', 'dblclick']) bar.addEventListener(ev, (e) => e.stopPropagation());
@@ -1011,18 +1011,35 @@
     }
   }
   let batchTicking = false;
+  let batchPollTimer = 0;
+  function stopBatchPoll() {
+    if (batchPollTimer) { clearInterval(batchPollTimer); batchPollTimer = 0; }
+  }
+  function ensureBatchPoll(doc) {
+    if (batchPollTimer) return;
+    batchPollTimer = setInterval(() => {
+      if (!isCommitList()) { stopBatchPoll(); return; }
+      tickArchiveBatch(doc);
+    }, 3000);
+  }
   async function tickArchiveBatch(doc) {
     if (!isCommitList() || batchTicking) return;
     batchTicking = true;
     try {
       const r = await chrome.storage.local.get([BATCH_KEY, 'lastArchive']);
       const st = r && r[BATCH_KEY];
-      if (!st || !st.active) { renderBatchBar(doc, null); return; }
-      if (Date.now() - (st.ts || 0) > 30 * 60 * 1000) { await stopArchiveBatch(doc); return; }
-      // 若剛剛完成 current 那件，更新進度
+      if (!st || !st.active) { stopBatchPoll(); renderBatchBar(doc, null); return; }
+      if (Date.now() - (st.ts || 0) > 30 * 60 * 1000) { stopBatchPoll(); await stopArchiveBatch(doc); return; }
+      const cands = getArchiveCandidates(doc);
+      // 若剛剛完成 current 那件（收到 lastArchive，或該筆已從決行清單消失超過 3.5 秒），更新進度並續送下一件
       const last = r && r.lastArchive;
-      if (st.current && last && last.docNo === st.current && Number(last.ts) >= Number(st.stepTs || 0)) {
-        if (last.ok) {
+      const lastMatched = !!(st.current && last && last.docNo === st.current && Number(last.ts) >= Number(st.stepTs || 0));
+      const goneFromList = !!(st.current && !cands.some((c) => c.docNo === st.current) && (
+        (last && last.ok && Number(last.ts) >= Number(st.stepTs || 0)) ||
+        (Date.now() - Number(st.stepTs || 0) >= 3500)
+      ));
+      if (lastMatched || goneFromList) {
+        if ((lastMatched && last.ok) || (!lastMatched && goneFromList)) {
           st.done = [...new Set([...(st.done || []), st.current])];
           st.queue = (st.queue || []).filter((q) => q.docNo !== st.current);
           st.current = '';
@@ -1031,6 +1048,7 @@
           st.ts = Date.now();
           await chrome.storage.local.set({ [BATCH_KEY]: st });
         } else {
+          stopBatchPoll();
           st.paused = true;
           st.reason = `文號 ${st.current} 未完成（請手動確認憑證視窗或該件狀態）`;
           st.ts = Date.now();
@@ -1042,15 +1060,16 @@
       if (!st.queue || !st.queue.length) {
         const n = (st.done || []).length;
         const skippedList = Array.isArray(st.skipped) ? st.skipped : [];
+        stopBatchPoll();
         await stopArchiveBatch(doc);
         const tail = skippedList.length ? `（另略過／未完成 ${skippedList.length} 件：${skippedList.join('、')}）` : '';
         showDoneBanner({ ok: true, docNo: '', msg: `批次歸檔完成！共送出 ${n} 件存查公文${tail}`, ts: Date.now() });
         return;
       }
       renderBatchBar(doc, st);
-      if (st.paused || st.current) return;
-      // 找下一件；若已不在畫面上（可能已手動送出）就自動標記完成繼續
-      const cands = getArchiveCandidates(doc);
+      if (st.paused) { stopBatchPoll(); return; }
+      if (st.current) { ensureBatchPoll(doc); return; }
+      // 找下一件；若已不在畫面上（可能已手動送出）就自動標記略過繼續
       const next = st.queue[0];
       const hit = cands.find((c) => c.docNo === next.docNo);
       if (!hit) {
@@ -1066,6 +1085,7 @@
       st.ts = Date.now();
       await chrome.storage.local.set({ [BATCH_KEY]: st });
       renderBatchBar(doc, st);
+      ensureBatchPoll(doc);
       setTimeout(() => startArchiveItem(hit, doc), 1200);
     } catch (e) { /* ignore */ } finally { batchTicking = false; }
   }
@@ -1431,10 +1451,16 @@
       chrome.storage.onChanged.addListener((ch, area) => {
         const r = area === 'local' && ((ch.lastSign && ch.lastSign.newValue) || (ch.lastArchive && ch.lastArchive.newValue));
         if (!r) return;
-        // 歸檔成功：清單重新整理，那一列會消失
+        // 歸檔成功：若正在跑批次歸檔，立刻推進下一件（不苦等 location.reload）；單筆歸檔才自動重整清單
         if (ch.lastArchive && isCommitList()) {
-          if (r.ok) setTimeout(() => location.reload(), 2500);
-          else tickArchiveBatch(document);
+          chrome.storage.local.get(BATCH_KEY, (br) => {
+            const batchActive = !!(br && br[BATCH_KEY] && br[BATCH_KEY].active);
+            if (batchActive) {
+              setTimeout(() => tickArchiveBatch(document), 600);
+            } else if (r.ok) {
+              setTimeout(() => location.reload(), 2500);
+            }
+          });
         }
         // 簽辦已自動傳送：主辦公文清單重新整理，那一列會消失
         if (ch.lastSign && r.ok && r.sent && !isCommitList() && /USER_LIST_WORK\.aspx/i.test(location.pathname)) setTimeout(() => location.reload(), 3500);

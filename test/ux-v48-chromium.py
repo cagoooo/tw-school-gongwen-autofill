@@ -179,7 +179,7 @@ def main():
                 odis.on("pageerror", lambda e: errors.append(str(e)))
                 odis.route("https://odis.tycg.gov.tw/USER/USER_LIST_WORK_Commit.aspx", lambda route: route.fulfill(
                     content_type="text/html; charset=utf-8",
-                    body="""<!doctype html><html><body>
+                    body="""<!doctype html><html><head><script>window.GDMS_Message = function(){};</script></head><body>
                     <input type="button" value="查 詢">
                     <table>
                       <tr><th>文號</th><th>機關</th><th>主旨</th><th>批示</th><th>結案方式</th><th>動作</th></tr>
@@ -232,6 +232,21 @@ def main():
                 checked1 = odis.evaluate("[...document.querySelectorAll('#gw-bm-list input:checked')].length")
                 assert checked1 == 1, f"expected 1 checked after filtered only-ok, got {checked1}, dbg={dbg}"
                 print("通過：批次歸檔核對預設全不勾、支援「全選／取消全選／只勾如擬」並配合即時搜尋")
+
+                # Batch archive advancement regression: completing item 1 via lastArchive advances to item 2 without needing page reload
+                odis.fill("#gw-bm-search", "")
+                odis.click("#gw-bm-all")
+                odis.click("#gw-bm-go")
+                odis.wait_for_selector("#gw-batch-bar")
+                bar0 = odis.text_content("#gw-batch-bar") or ""
+                assert "0/2" in bar0 and "1150001111" in bar0, bar0
+                # Simulate item 1 completing (lastArchive ok=true) without reloading the list page
+                page.evaluate("() => chrome.storage.local.set({ lastArchive: { docNo: '1150001111', ok: true, msg: 'ok', ts: Date.now() + 100 } })")
+                odis.wait_for_function("() => (document.querySelector('#gw-batch-bar')?.textContent || '').includes('1/2') && (document.querySelector('#gw-batch-bar')?.textContent || '').includes('1150002222')", timeout=5000)
+                # Clean up batch state before next test
+                odis.click("#gw-bb-stop")
+                odis.wait_for_timeout(150)
+                print("通過：批次歸檔完成第 1 件後不依賴整頁重整，自動推進至第 2 件（1/2）")
 
                 # Regression: 決行公文 without OpenPopMenuUser on 主旨 + 決行日期/決行單位/決行長官 columns should NOT misread them as 批示
                 commit2 = ctx.new_page()
