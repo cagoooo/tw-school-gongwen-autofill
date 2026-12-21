@@ -1,0 +1,863 @@
+/*
+ * 文書編輯（edms.tycg.gov.tw/DocEditorHome）頁面世界的程式：實際操作公文系統自己的編輯器。
+ * 簽辦：新增便簽 → 檔號 → 決行層級 → 內容 →（會辦）→（勾「自動傳送」時）傳送：系統先自動儲存，核對陳核／會辦對象後自動按確定。
+ * 歸檔：使用者在決行公文按兩下「🗄 歸檔」後，決行模式點「傳送歸檔」並核對三項才按確定（不填 PIN）。
+ * 由 edms.js（擴充功能世界）用 postMessage 叫用。
+ */
+(function () {
+  'use strict';
+  if (window.__gwEdmsMain) return;
+  window.__gwEdmsMain = true;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 右下角「稿／簽」是 position: fixed，offsetParent 會是 null，改用實際有沒有畫在畫面上判斷
+  const visible = (el) => {
+    if (!el || !el.getClientRects().length) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  async function waitFor(fn, timeout = 15000, step = 200) {
+    const end = Date.now() + timeout;
+    for (;;) {
+      let v = null;
+      try { v = fn(); } catch (e) { v = null; }
+      if (v) return v;
+      if (Date.now() > end) return null;
+      await sleep(step);
+    }
+  }
+  // 設定填錯造成的錯誤：附上「要改哪一格」，讓擴充功能帶老師過去
+  const needFix = (message, field, unit) => Object.assign(new Error(message), { gwFix: { field, unit: unit || '', msg: message } });
+  const byText = (root, sel, re) => [...root.querySelectorAll(sel)].find((e) => re.test((e.textContent || e.value || '').trim()));
+  const sideBtn = (re) => [...document.querySelectorAll('.contentFormat')].find((e) => visible(e) && re.test(e.textContent.trim()));
+
+  // 1. 便簽：還沒有就按右下角的「簽」
+  async function ensureSign() {
+    if (sideBtn(/^檔\s*號$/)) return true;
+    const sign = await waitFor(() => [...document.querySelectorAll('span, a, div, button')]
+      .find((e) => e.children.length === 0 && e.textContent.trim() === '簽' && visible(e)), 10000);
+    if (!sign) {
+      if (hasTopMenu('傳送歸檔')) throw new Error('這份公文已經在「決行」階段，不能再簽辦（請改點左下角藍色「🗄 一鍵歸檔」）');
+      throw new Error('找不到右下角的「簽」按鈕（請確認這份是否為主辦公文，受會／決行／唯讀公文沒有新增便簽按鈕）');
+    }
+    sign.click();
+    const got = await waitFor(() => sideBtn(/^檔\s*號$/) || anySystemAlert(), 12000);
+    if (got && got.alertText) {
+      throw new Error('公文系統提示「' + got.alertText + '」，因此沒有開啟便簽');
+    }
+    if (!got) {
+      throw new Error('便簽沒有開出來（請先手動點一下右下角「簽」，或確認這份公文是否為「受會／已送出／唯讀」狀態）');
+    }
+    await sleep(500);
+    return true;
+  }
+
+  // 2. 檔號：開「檔號設定」→ 點分類號那一列 → 案次號 → 確定
+  function fileFrame() {
+    // window.frames 不能用 for…of 逐一取，要用索引
+    for (let i = 0; i < window.frames.length; i++) {
+      const f = window.frames[i];
+      try {
+        const d = f.document;
+        const el = d.getElementById('rtbcFILE_FK');
+        if (el && visible(el)) return f;
+      } catch (e) { /* 跨網域框架略過 */ }
+    }
+    return null;
+  }
+  // 在「檔號設定」視窗頂端加入「📥 存進我的設定」一鍵抓取條，避免手打分類號與案次號（01 vs 1）踩 306
+  function readSelectedClass(f) {
+    const d = f.document;
+    const fkObj = f.$find && f.$find('rtbcFILE_FK');
+    const cnObj = f.$find && f.$find('rtbcCASE_NO');
+    const cls = String((fkObj && fkObj.get_value ? fkObj.get_value() : (d.getElementById('rtbcFILE_FK') || {}).value) || '').trim();
+    const caseNo = String((cnObj && cnObj.get_value ? cnObj.get_value() : (d.getElementById('rtbcCASE_NO') || {}).value) || '').trim() || '01';
+    let name = '';
+    const selRow = d.querySelector('tr.rgSelectedRow');
+    if (selRow && selRow.cells && selRow.cells[0] && selRow.cells[0].textContent.trim() === cls) {
+      name = (selRow.cells[1] ? selRow.cells[1].textContent : '').trim();
+    }
+    if (!name && cls) {
+      const hit = [...d.querySelectorAll('tr.rgRow, tr.rgAltRow')]
+        .find((tr) => tr.cells && tr.cells[0] && tr.cells[0].textContent.trim() === cls);
+      if (hit && hit.cells[1]) name = hit.cells[1].textContent.trim();
+    }
+    return { cls, name, caseNo };
+  }
+  function mountGrabClassBar() {
+    const f = fileFrame();
+    if (!f) return;
+    const d = f.document;
+    if (!d.body || d.getElementById('gw-grab-cls-bar')) return;
+    const bar = d.createElement('div');
+    bar.id = 'gw-grab-cls-bar';
+    bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 12px;margin:0 0 8px;background:#eef7f0;border:2px solid #2f6f3e;border-radius:8px;font:13px/1.4 "Microsoft JhengHei",sans-serif;color:#143d22;';
+    const txt = d.createElement('span');
+    txt.textContent = '📥 點好下方常用檔號後，可直接存進「公文自動填入」：';
+    const btn = d.createElement('button');
+    btn.type = 'button';
+    btn.id = 'gw-grab-cls-btn';
+    btn.textContent = '存進我的設定';
+    btn.style.cssText = 'border:0;border-radius:999px;padding:5px 14px;background:#167942;color:#fff;font:700 13px/1.3 "Microsoft JhengHei",sans-serif;cursor:pointer;';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const info = readSelectedClass(f);
+      if (!info.cls) {
+        txt.textContent = '⚠ 請先點選下方任一列分類號，再按「存進我的設定」';
+        return;
+      }
+      txt.textContent = `⏳ 正在儲存「${info.cls} ${info.name}（案次 ${info.caseNo}）」…`;
+      window.postMessage({ type: 'GW_GRAB_CLASS', ...info }, '*');
+    });
+    bar.append(txt, btn);
+    d.body.insertBefore(bar, d.body.firstChild);
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_GRAB_CLASS_DONE') return;
+    const f = fileFrame();
+    const bar = f && f.document.getElementById('gw-grab-cls-bar');
+    const txt = bar && bar.querySelector('span');
+    if (txt) txt.textContent = ev.data.ok ? `✓ ${ev.data.msg}` : `⚠ ${ev.data.msg}`;
+  });
+  setInterval(mountGrabClassBar, 800);
+  async function setFileNo(cls, caseNo, retry = false) {
+    const btn = sideBtn(/^檔\s*號$/);
+    if (!btn) throw new Error('找不到「檔號」按鈕');
+    btn.click();
+    const f = await waitFor(fileFrame, 10000);
+    if (!f) throw new Error('檔號設定視窗沒有開出來');
+    const d = f.document;
+    await waitFor(() => d.querySelector('tr.rgRow, tr.rgAltRow'), 8000);
+    const row = [...d.querySelectorAll('tr.rgRow, tr.rgAltRow')]
+      .find((tr) => tr.cells[0] && tr.cells[0].textContent.trim() === cls);
+    const fk = f.$find && f.$find('rtbcFILE_FK');
+    if (row) {
+      const td = row.cells[1] || row.cells[0];
+      for (const t of ['mousedown', 'mouseup', 'click']) td.dispatchEvent(new f.MouseEvent(t, { bubbles: true, cancelable: true, view: f }));
+      // 點分類那一列才會帶入保存年限；太快按確定，保存年限會是空的，存檔時系統回「保存年限(檔號)不可為空白」
+      if (fk) await waitFor(() => fk.get_value() === cls, 3000);
+      await sleep(retry ? 1500 : 700);
+      // 點分類列會回伺服器帶資料（ASP.NET 非同步回傳）；還在回傳中就按確定，系統存檔時會說「檔號不可為空白」
+      await waitFor(() => !inPostBack(f), retry ? 10000 : 6000);
+    }
+    if (fk && fk.get_value() !== cls) fk.set_value(cls); // 不在第一頁時直接輸入分類號
+    const cn = f.$find && f.$find('rtbcCASE_NO');
+    if (cn) cn.set_value(caseNo);
+    else {
+      const i = d.getElementById('rtbcCASE_NO');
+      i.value = caseNo;
+      i.dispatchEvent(new f.Event('change', { bubbles: true }));
+    }
+    await sleep(200);
+    await waitFor(() => !inPostBack(f), 6000);
+    const ok = (f.$find && f.$find('RadButtonOK')) || null;
+    if (ok && ok.click) ok.click(); else d.getElementById('RadButtonOK').click();
+    await waitFor(() => !fileFrame(), 8000);
+    await sleep(300);
+    // 確認便簽上的「保存年限：」真的有值；沒有就重選一次
+    const keep = await waitFor(() => keepYear() !== '' , 5000);
+    if (!keep && keepYear() === '') {
+      if (!retry) return setFileNo(cls, caseNo, true);
+      throw new Error('保存年限沒有帶入，請自己按「檔號」重新點一次分類號 ' + cls);
+    }
+  }
+  function inPostBack(f) {
+    try {
+      const prm = f.Sys && f.Sys.WebForms && f.Sys.WebForms.PageRequestManager.getInstance();
+      return !!(prm && prm.get_isInAsyncPostBack());
+    } catch (e) { return false; }
+  }
+  // 存檔時系統跳出的「『檔號』不可為空白」「分類號未立案（狀態碼：306）」「儲存失敗！」訊息；回傳 { text, fatal, fixField, close() }
+  function fileNoError() {
+    const docs = [document];
+    for (let i = 0; i < window.frames.length; i++) {
+      try { docs.push(window.frames[i].document); } catch (e) { /* 跨網域略過 */ }
+    }
+    const RE_BLANK = /(檔號|保存年限)[^。\n]{0,8}不可為空白/;
+    const RE_UNFILED = /分類號未立案|狀態碼\s*[：:]\s*306/;
+    const RE_SAVE_FAIL = /儲存失敗\s*[!！]/;
+    for (const d of docs) {
+      // 取最裡面那一層（外層容器的文字也會包含這句）
+      const hit = [...d.querySelectorAll('div, td, span, p')].filter((e) => e.children.length <= 2 && visible(e) &&
+        (RE_BLANK.test(e.textContent || '') || RE_UNFILED.test(e.textContent || '') || RE_SAVE_FAIL.test(e.textContent || ''))).pop();
+      if (!hit) continue;
+      const text = (hit.textContent || '').replace(/\s+/g, ' ').trim();
+      let box = hit;
+      let btn = null;
+      while (box && box !== d.body && !(btn = [...box.querySelectorAll('button, input[type=button], a, span')]
+        .find((b) => /^確\s*定$/.test((b.textContent || b.value || '').trim()) && visible(b)))) box = box.parentElement;
+      const unfiled = RE_UNFILED.test(text);
+      const fatal = unfiled || (RE_SAVE_FAIL.test(text) && !RE_BLANK.test(text));
+      return { text, fatal, fixField: unfiled ? 'cls' : '', close: () => btn && btn.click() };
+    }
+    return null;
+  }
+  // 便簽上「保存年限：」後面的字；找不到這個欄位回傳 null（不擋），有欄位但空白回傳 ''
+  function keepYear() {
+    const docs = [document];
+    for (let i = 0; i < window.frames.length; i++) {
+      try { docs.push(window.frames[i].document); } catch (e) { /* 跨網域略過 */ }
+    }
+    let found = null;
+    for (const d of docs) {
+      const t = (d.body && d.body.innerText) || '';
+      if (/受\s*文\s*者|發\s*文\s*字\s*號/.test(t)) continue; // 來文本身也有「保存年限：」（常是空白），不看
+      const m = t.match(/保存年限[：:][ \t　]*([^\s　]*)/);
+      if (m) { if (m[1]) return m[1]; found = ''; }
+    }
+    return found;
+  }
+
+  // 3. 決行層級：jQuery UI 下拉選單 → 完成
+  async function setLevel(levelText) {
+    const btn = sideBtn(/^決行層級$/);
+    if (!btn) throw new Error('找不到「決行層級」按鈕');
+    btn.click();
+    const sel = await waitFor(() => {
+      const s = document.getElementById('decisionSelector');
+      return s && visible(s.parentElement.querySelector('.ui-selectmenu-button')) ? s : null;
+    }, 8000);
+    if (!sel) throw new Error('決行層級視窗沒有開出來');
+    if (sel.value !== levelText) {
+      const ui = sel.parentElement.querySelector('.ui-selectmenu-button');
+      ui.click();
+      await sleep(250);
+      const li = [...sel.parentElement.querySelectorAll('.ui-selectmenu-menu li')].find((x) => x.textContent.trim() === levelText);
+      if (!li) throw new Error('決行層級沒有「' + levelText + '」');
+      const tgt = li.querySelector('div') || li;
+      for (const t of ['mouseover', 'mousemove']) tgt.dispatchEvent(new MouseEvent(t, { bubbles: true }));
+      tgt.click();
+      await sleep(250);
+    }
+    const done = byText(document, 'button', /^完成$/);
+    if (done && visible(done)) done.click();
+    await sleep(400);
+    if (sel.value !== levelText) throw new Error('決行層級沒有切換成功');
+  }
+
+  // 來文的活動名稱與時間（給「出差研習」範本的 {活動}{時間}）
+  // 時間要的是「活動／會議當天」，不是「申請、報名期限」。2026-11-16 來文：
+  //   （一）申請時間：即日起至115年12月31日（星期四）   ← 期限，不要
+  //   四、推動中心訂於115年11月30日(星期一)辦理…甄選說明會 ← 要這個
+  // 作法：把有日期的地方都列成候選、給分，取最高分。
+  //   有標題的「研習時間：」「會議日期：」最可信；「訂於／將於 日期 辦理／舉辦…」次之；
+  //   標題或前後文有申請、報名、截止…，或寫「即日起」「…前」「…止」的，當成期限不採用。
+  const DEADLINE = /申請|報名|收件|截止|繳交|繳件|徵件|受理|投稿|上傳|填報|送件|期限|填寫|回覆|回傳|公告/;
+  const EVENT = /活動|研習|會議|課程|說明會|講座|工作坊|研討會|論壇|營隊|典禮|比賽|競賽|座談|觀摩|培訓|訓練|發表|分享|交流|參訪|說明|大會|年會/;
+  const DATE_RE = /\d{2,3}年\d{1,2}月\d{1,2}日/g;
+  const tidyTime = (s) => s.replace(/[，,。、；]+$/, '').replace(/\(/g, '（').replace(/\)/g, '）');
+  function pickTime(body) {
+    const cands = [];
+    // 公文會在時間中間換行（「下午1時30分至3時30」＋「分。」、「（星期」＋「三）」）：
+    //   下一行開頭是時間的一部分才接回去；「詳細資訊請參閱…」這種新句子不接
+    const joined = body.replace(/\n(?=(?:\d+[時分日月]|[分時日至起止期]|[一二三四五六日][）)]|上午|下午|中午|晚上))/g, '');
+    // 1. 有標題的：「研習時間：…」「日期：…」
+    // （「１、時間：12/16（三）14:10–16:00；」結尾是分號，以前整行抓不到）
+    for (const m of joined.matchAll(/([^\n：:，。；、]{0,12}?)(?:時間|日期)[：:]([^\n；]+?)(?=。|；|\n|$)/g)) {
+      const label = m[1];
+      // 同一行後面接著別的欄位（「，地點：本校」）就切掉
+      const val = tidyTime(m[2].replace(/[，,][^，,]{1,8}[：:].*$/, ''));
+      if (!/\d/.test(val)) continue;
+      let score = 50;
+      if (DEADLINE.test(label)) score -= 100;
+      else if (EVENT.test(label)) score += 30;
+      if (/即日起|截止|[前止]$/.test(val)) score -= 60;
+      cands.push({ score, val, pos: m.index });
+    }
+    // 2. 敘述句：「訂於115年11月30日(星期一)下午2時假本校辦理…說明會」（公文換行會把句子切開，先接回去）
+    const flat = body.replace(/\n/g, '');
+    for (const m of flat.matchAll(DATE_RE)) {
+      const before = flat.slice(Math.max(0, m.index - 8), m.index);
+      const lead = before.match(/(請|務必|並|擬|預計|訂|定|將|謹訂)?於$/);
+      if (!lead) continue;
+      const rest = flat.slice(m.index);
+      const stop = rest.search(/假|在|於(?!\d)|辦理|舉辦|召開|進行|[，。；]/);
+      if (stop < 0) continue;
+      const val = tidyTime(rest.slice(0, stop));
+      const after = rest.slice(stop);
+      const clause = after.slice(0, Math.max(0, after.search(/[。；]/)) || 60);
+      const head = clause.split('，')[0];
+      const seg = val + head;
+      // 後面要接「辦理／舉辦／召開／假…」才算活動日；「本局於10月1日函送…」這種不算
+      if (!/^(?:辦理|舉辦|召開|進行|[假在於])/.test(after)) continue;
+      let score;
+      if (EVENT.test(head)) score = 70;
+      else if (/^(訂|定|謹訂)$/.test(lead[1] || '')) score = 40;
+      else continue;
+      if (lead[1] === '請' || lead[1] === '務必' || lead[1] === '並') score -= 100;
+      if (/即日起|日(?:（[^）]*）)?[前止]/.test(val) || DEADLINE.test(seg)) score -= 100;
+      cands.push({ score, val, pos: 100000 + m.index });
+    }
+    // 3. 多場次句子：「研習場次115年11月25日(星期三)及同年月30日(星期一)，時間下午1時30分起至4時30止，…請擇一場次參加」
+    //    （2026-11-19 弱點掃描教育訓練來文：沒有「時間：」也沒有「訂於」，以前抓不到，便簽變成「會議時間為，」）
+    //    把每個日期都帶進來，後面若有「下午…時…至…時」一起接上
+    for (const s of flat.split(/[。；]/)) {
+      const d = s.match(DATE_RE);
+      if (!d || DEADLINE.test(s) || /依據|字第|函/.test(s)) continue;
+      const at = s.search(DATE_RE);
+      const chain = s.slice(at).match(DATE_CHAIN)[0];
+      const rest = s.slice(at + chain.length);
+      const clock = (rest.match(CLOCK) || [''])[0];
+      if (!/場次|梯次|擇一/.test(s) && !(EVENT.test(s) && clock)) continue;
+      if (/即日起|日(?:[（(][^）)]*[）)])?[前止]/.test(chain)) continue;
+      cands.push({ score: 45, val: tidyTime(chain + clock), pos: 200000 + at });
+    }
+    // 4. 斜線寫法的多場次：「場次一…時間：12/16（三）14:10–16:00」「場次二…1/13（三）14:10–16:00」
+    //    （2026-12-01 山腳國中 AI 研習來文：第二場沒有「時間：」標題）→ 每一場都帶進來
+    if (/場次|梯次|擇一/.test(flat)) {
+      const slash = [];
+      for (const s of flat.split(/[。；]/)) {
+        if (DEADLINE.test(s)) continue;
+        for (const m of s.matchAll(SLASH_TIME)) slash.push(tidyTime(m[0]));
+      }
+      const uniq = [...new Set(slash)];
+      if (uniq.length >= 2) cands.push({ score: 55, val: uniq.join('、'), pos: 300000 });
+    }
+    const best = cands.filter((c) => c.score > 0).sort((a, b) => b.score - a.score || a.pos - b.pos)[0];
+    return best ? fullDates(best.val) : '';
+  }
+  // 斜線日期＋24 小時制時段：12/16（三）14:10–16:00、115/1/13(三)9:00~12:00（一定要有「起–迄」時段，避免抓到簽收章「115/12/01 09:58」）
+  const SLASH_TIME = /(?<![\d/])(?:\d{2,3}\/)?\d{1,2}\/\d{1,2}(?:[（(][一二三四五六日][）)])?\d{1,2}:\d{2}[–—\-~～至到]+\d{1,2}:\d{2}/g;
+  // 一串日期：115年11月25日(星期三)及同年月30日(星期一)、12月2日…
+  const WEEK = '(?:[（(][^）)]{1,4}[）)])?';
+  const DATE_CHAIN = new RegExp('^\\d{2,3}年\\d{1,2}月\\d{1,2}日' + WEEK +
+    '(?:(?:及|、|或|和|與|暨)(?:同年同?月|同月|同年)?(?:\\d{1,2}月)?\\d{1,2}日' + WEEK + ')*');
+  // 時段：下午1時30分起至4時30分止、上午9時至12時
+  const CLOCK = /(?:上午|下午|中午|晚上)?\d{1,2}時(?:\d{1,2}分)?(?:起?(?:至|到|~|～|－|-)(?:上午|下午|中午|晚上)?\d{1,2}時(?:\d{1,2}分?)?止?)?/;
+  // 「同年月30日」「同月30日」換成完整日期；「4時30止」補成「4時30分止」
+  function fullDates(v) {
+    let y = '', mo = '';
+    v = v.replace(/(\d{2,3})年(\d{1,2})月(?=\d{1,2}日)|(同年同?月|同月|同年)(\d{1,2}月)?(?=\d{1,2}日)/g, (all, yy, mm, rel, m2) => {
+      if (yy) { y = yy; mo = mm; return all; }
+      if (!y) return all;
+      return y + '年' + (m2 || mo + '月');
+    });
+    return v.replace(/(\d時\d{1,2})(?=止|$)/, '$1分');
+  }
+  function parseIncoming(txt) {
+    const one = txt.replace(/[ \t　]+/g, '');
+    const subj = ((one.match(/主旨[：:]([\s\S]*?)說明[：:]/) || [])[1] || '').replace(/\n/g, '');
+    const body = one.slice(Math.max(0, one.search(/說明[：:]/)));
+    const name = ((body.match(/(?:活動|研習|工作坊|會議|課程|講座|營隊|研討會|論壇)名稱[：:]([^\n。；]+)/) || [])[1] ||
+      (subj.match(/「([^」]+)」/) || [])[1] || nameFromSubject(subj)).replace(/[，,。]$/, '');
+    return { name, time: pickTime(body) };
+  }
+  // 主旨沒有「」時（例：「國立臺北教育大學辦理教育部學習載具管理系統(MOEMDM)教育訓練一案，請…」），
+  // 取「辦理／舉辦」後面到「一案／事宜／，」的那段；看起來不像活動名稱就留空
+  function nameFromSubject(subj) {
+    const s = subj.replace(/\s/g, '');
+    let m = s.match(/(?:辦理|舉辦|召開|主辦)(?:之|的)?(.+?)(?:一案|乙案|事宜|，|。|$)/);
+    let n = m ? m[1] : s.replace(/^(?:轉知|檢送|函轉|檢附|有關|關於|惠請|敬請|請|為)+/, '').split(/一案|乙案|事宜|，|。/)[0];
+    n = n.replace(/^(?:轉知|檢送|有關)/, '');
+    // 太長的（「…整合性計畫：子計畫ㄧ：行政整合－AI教學創新與智慧應用系列研習活動」）取最後一段冒號後面的
+    if (n && n.length > 50) {
+      const last = n.split(/[：:]/).pop();
+      if (last.length >= 4 && last.length <= 50 && EVENT.test(last)) return last;
+    }
+    return n && n.length <= 50 && EVENT.test(n) ? n : '';
+  }
+  window.__gwParseIncoming = parseIncoming; // 給測試用
+  window.__gwFileNoError = () => fileNoError(); // 給測試用
+  window.__gwSendSign = (job) => sendSign(job); // 給測試用
+  function incomingInfo() {
+    let txt = '';
+    for (let i = 0; i < window.frames.length; i++) {
+      try {
+        const t = window.frames[i].document.body.innerText;
+        if (/主\s*旨/.test(t) && /說\s*明/.test(t)) { txt = t; break; }
+      } catch (e) { /* 跨網域略過 */ }
+    }
+    return parseIncoming(txt);
+  }
+  function fillPlaceholders(text) {
+    if (!/\{活動\}|\{時間\}/.test(text)) return text;
+    return fillWith(text, incomingInfo());
+  }
+  // 抓不到時間時，把含 {時間} 的那一小句整句拿掉，不留下「會議時間為，」這種不通順的句子
+  //   「…「{活動}」，會議時間為{時間}，已完成…」→「…「{活動}」，已完成…」
+  function fillWith(text, info) {
+    if (!info.time) {
+      text = text.replace(/[，,；;][^，,；;。\n]*\{時間\}/g, '')
+        // 句首就是時間的（「1.會議時間為{時間}，已完成…」）：保留編號，拿掉到下一個逗號
+        .replace(/^((?:\d+[.、]|[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)?)[^，,；;。\n]*\{時間\}[，,；;]?/gm, '$1');
+    }
+    return text.replace(/\{活動\}/g, info.name).replace(/\{時間\}/g, info.time);
+  }
+  window.__gwFillWith = fillWith; // 給測試用
+  window.__gwSetCoUnits = (items) => setCoUnits(items); // 給測試用
+
+  // 5. 會辦單位：開一次「會辦單位設定」→ 依序加入全部會辦對象（支援 2 個以上）→ 平行會辦 → 確定
+  //    注意：公文系統開這個視窗時會自動把便簽存成草稿（不會傳送）
+  function coUnitFrame() {
+    for (let i = 0; i < window.frames.length; i++) {
+      const f = window.frames[i];
+      try {
+        const el = f.document.getElementById('RadTreeView_Unit');
+        if (el && visible(el) && f.$find) return f;
+      } catch (e) { /* ignore */ }
+    }
+    return null;
+  }
+  async function setCoUnits(items) {
+    const targets = (items || [])
+      .map((x) => ({ unit: String(x && x.unit || '').trim(), parent: String(x && x.parent || '').trim() }))
+      .filter((x) => x.unit);
+    if (!targets.length) return;
+    for (const { unit } of targets) {
+      if (/^(曾主任|人事主任（請改姓名）)$/.test(unit)) {
+        throw needFix(`「${unit}」是示範名稱，請先到「⚙ 我的設定」改成貴校實際會辦對象姓名`, 'unit', unit);
+      }
+    }
+    const head = [...document.querySelectorAll('div.textButtonMode')].find((e) => /會辦單位/.test(e.textContent) && visible(e));
+    if (!head) throw new Error('找不到便簽上的「會辦單位」');
+    head.click();
+    const f = await waitFor(coUnitFrame, 15000);
+    if (!f) throw new Error('會辦單位設定視窗沒有開出來');
+    await sleep(300);
+    const d = f.document;
+    // 右邊已選清單（RadGrid1）；個人會顯示成「人事室王小明（範例）」
+    const inGrid = (u) => [...d.querySelectorAll('.RadGrid tr.rgRow, .RadGrid tr.rgAltRow')]
+      .some((tr) => [...tr.cells].some((td) => td.textContent.trim().includes(u)));
+    const tree = f.$find('RadTreeView_Unit');
+    if (!tree) throw new Error('找不到單位清單');
+    // 個人節點文字後面補了一串空白，要去掉空白再比對
+    const findNode = (t) => tree.get_allNodes().find((n) => n.get_text().trim() === t) || null;
+    for (const { unit, parent } of targets) {
+      if (inGrid(unit)) continue;
+      let node = findNode(unit);
+      if (!node && parent) {
+        // 個人掛在處室底下，要先展開處室（可能要等伺服器載入）
+        const p = findNode(parent);
+        if (!p) throw needFix('單位清單裡找不到「' + parent + '」', 'parent', unit);
+        p.expand();
+        node = await waitFor(() => findNode(unit), 8000);
+      }
+      if (!node) throw needFix('單位清單裡找不到「' + unit + '」，請填清單上一模一樣的名稱（會辦個人要填全名和所屬單位）', 'unit', unit);
+      node.select();
+      await sleep(200);
+      const add = f.$find('ribSelect');
+      if (add && add.click) add.click(); else d.getElementById('ribSelect').click();
+      const ok = await waitFor(() => inGrid(unit), 8000);
+      if (!ok) throw new Error('「' + unit + '」沒有加進會辦單位');
+      await sleep(200);
+    }
+    // 會辦方式：平行會辦（依序會辦會讓公文往來太久）。視窗每次打開都預設「依序」，所以每次都要點
+    const mode = [...d.querySelectorAll('button.RadRadioButton, button')].find((b) => b.textContent.trim() === '平行會辦');
+    if (mode) {
+      mode.click();
+      await sleep(200);
+    }
+    const list = f.$find('rrbliSUPP_TYPE');
+    if (list && list.get_selectedIndex() !== 1 && list.set_selectedIndex) list.set_selectedIndex(1);
+    if (list && list.get_selectedIndex() !== 1) throw new Error('沒有切換成「平行會辦」');
+    const btn = f.$find('RadButtonOK');
+    if (btn && btn.click) btn.click(); else d.getElementById('RadButtonOK').click();
+    await waitFor(() => !coUnitFrame(), 10000);
+    await sleep(500);
+  }
+
+  /*
+   * 多行內容 → 公文系統自己的項次結構（跟在欄位裡按 Enter 產生的一樣，會有「一、」懸掛縮排）：
+   *   擬：<ol class="rootlist" item-level="1"><li class="item-1" data-bullet="一、" data-ordinal="1">…</li>…</ol>
+   * 範本裡用「1.」「2.」開頭的行當項次，其他行照原樣（用 <br> 換行）。
+   */
+  const CN_ORD = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
+  function contentHtml(text) {
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const lines = text.split('\n');
+    const head = [];
+    const items = [];
+    for (const line of lines) {
+      const m = line.match(/^\s*\d+\s*[.．、]\s*(.*)$/);
+      if (m) items.push(esc(m[1]));
+      else if (items.length) items[items.length - 1] += '<br>' + esc(line); // 項次後面的續行
+      else head.push(esc(line));
+    }
+    if (!items.length) return head.join('<br>');
+    const lis = items.map((t, i) => `<li class="item-1" data-bullet="${CN_ORD[i] || String(i + 1)}、" data-ordinal="${i + 1}">${t}</li>`).join('');
+    return head.join('<br>') + `<ol class="rootlist" contenteditable="true" item-level="1" unselectable="off">${lis}</ol>`;
+  }
+
+  // 4. 內容：便簽的「不分段有項次」段落
+  async function setContent(text) {
+    const e = window.CKEDITOR && window.CKEDITOR.instances && window.CKEDITOR.instances.editor1;
+    if (!e) throw new Error('找不到便簽編輯器');
+    const el = e.editable().findOne('[id="不分段有項次"]');
+    if (!el) throw new Error('便簽沒有內容欄位');
+    e.focus();
+    e.fire('saveSnapshot');
+    if (text.includes('\n')) {
+      el.setHtml(contentHtml(text));
+    } else {
+      el.setText(text);
+    }
+    const r = e.createRange();
+    r.moveToElementEditEnd(el);
+    r.select();
+    e.fire('saveSnapshot');
+    e.fire('change');
+    await sleep(200);
+    // 左側「內容」打勾是公文系統綁在這個欄位 blur 事件上的檢查（DocPromptControl），直接觸發它
+    e.focusManager.blur(true);
+    if (window.jQuery) window.jQuery(el.$).triggerHandler('blur');
+  }
+
+  // ---------- 存查歸檔（決行模式的「傳送歸檔」） ----------
+  function sendNextFrame() {
+    for (let i = 0; i < window.frames.length; i++) {
+      const f = window.frames[i];
+      try {
+        const el = f.document.getElementById('rtbcPIN_CODE');
+        if (el && visible(el) && f.$find) return f;
+      } catch (e) { /* ignore */ }
+    }
+    return null;
+  }
+  // 上方選單是 Telerik RadMenu：確認 client 物件已經初始化且項目可點，避免頁面剛開就點而被吃掉
+  function hasTopMenuReady(text) {
+    for (const el of document.querySelectorAll('.RadMenu[id]')) {
+      const m = window.$find && window.$find(el.id);
+      const it = m && m.findItemByText && m.findItemByText(text);
+      if (it && it.get_visible && it.get_visible() !== false && it.get_enabled && it.get_enabled() !== false) return true;
+    }
+    return false;
+  }
+  // 偵測公文系統彈出的其他警告視窗（RadAlert / RadConfirm / 系統訊息），避免乾等 20 秒只報「視窗沒有開出來」
+  function anySystemAlert() {
+    const docs = [document];
+    for (let i = 0; i < window.frames.length; i++) {
+      try { docs.push(window.frames[i].document); } catch (e) { /* 跨網域略過 */ }
+    }
+    for (const d of docs) {
+      const el = [...d.querySelectorAll('.rwDialogText, .rwDialogPopup .rwDialogText, [id*="RadAlert"] .rwDialogText')]
+        .find((e) => visible(e) && (e.textContent || '').trim());
+      if (el) return { alertText: el.textContent.replace(/\s+/g, ' ').trim() };
+      // 部分系統訊息窗把文字放在 .rwDialog .msg 或 .rwContent 裡（如狀態碼 306）
+      for (const dlg of d.querySelectorAll('.rwDialog, .rwTable')) {
+        if (!visible(dlg)) continue;
+        const titleEl = dlg.querySelector('.rwTitlebar em, .rwTitle');
+        const title = titleEl ? (titleEl.textContent || '').trim() : '';
+        if (!/系統訊息|警示|提醒|錯誤/.test(title)) continue;
+        const body = dlg.querySelector('.rwDialogContent, .rwContent, .msg');
+        const txt = body ? (body.textContent || '').replace(/\s+/g, ' ').trim() : '';
+        const okBtn = [...dlg.querySelectorAll('button, input[type=button], a, span')]
+          .find((b) => /^確\s*定$/.test((b.textContent || b.value || '').trim()) && visible(b));
+        if (txt) return { alertText: txt, close: () => okBtn && okBtn.click() };
+      }
+    }
+    return null;
+  }
+  // 上方選單是 Telerik RadMenu：直接 .click() 外框 li 不會觸發，要用選單物件自己的 click()
+  function clickTopMenu(text) {
+    for (const el of document.querySelectorAll('.RadMenu[id]')) {
+      const m = window.$find && window.$find(el.id);
+      const it = m && m.findItemByText && m.findItemByText(text);
+      if (it && it.get_visible && it.get_visible() !== false && it.get_enabled() !== false) { it.click(); return true; }
+    }
+    const link = [...document.querySelectorAll('.rmLink')].find((e) => e.textContent.trim() === text && visible(e));
+    if (!link) return false;
+    for (const type of ['mouseover', 'mousedown', 'mouseup', 'click']) {
+      link.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    }
+    return true;
+  }
+
+  // 「線上簽核傳送」共用流程：等選單就緒 → 開視窗（沒開出時補點一次）→ 核對 → 自動按確定（真實點擊）→ 等視窗關掉
+  // check(evn, user) 回傳錯誤訊息字串（不對就停），或空字串（可以送）
+  async function sendNext(menuText, check, note) {
+    // 2026-12-15：決行模式剛開啟時，readyState 雖為 complete，但 RadMenu 與 ASP.NET PostBack 常還沒就緒，
+    // 太早點擊會被系統吃掉而卡住；先等系統閒置＋選單物件就緒，若第一次沒開出再自動補點一次。
+    await waitFor(() => !inPostBack(window), 8000, 200);
+    await waitFor(() => hasTopMenuReady(menuText), 10000, 200);
+    await sleep(400);
+    if (!clickTopMenu(menuText)) throw new Error('這個畫面沒有「' + menuText + '」');
+    // 「傳送」會先自動儲存再開視窗，等久一點；存檔失敗（檔號空白）或其他系統警告就不會開視窗，要一起看
+    let got = await waitFor(() => sendNextFrame() || fileNoError() || anySystemAlert(), 8000, 300);
+    if (!got) {
+      await waitFor(() => !inPostBack(window), 5000, 200);
+      got = sendNextFrame() || fileNoError() || anySystemAlert();
+      if (!got && clickTopMenu(menuText)) {
+        got = await waitFor(() => sendNextFrame() || fileNoError() || anySystemAlert(), 15000, 300);
+      }
+    }
+    if (got && !got.document) {
+      if (got.alertText) {
+        throw new Error('系統提示「' + got.alertText + '」，因此沒有開出「線上簽核傳送」視窗');
+      }
+      const e = new Error('傳送前自動存檔時系統說「' + got.text + '」');
+      e.fileNoErr = got;
+      throw e;
+    }
+    const f = got;
+    if (!f) throw new Error('「線上簽核傳送」視窗沒有開出來（公文系統可能忙碌中，請手動按上方「' + menuText + '」）');
+    await sleep(600);
+    const d = f.document;
+    const val = (id) => ((d.getElementById(id) || {}).value || '').trim();
+    const evn = val('rcbcEVN_NAME_Input');
+    const user = val('rcbcUSER_NAME_Input');
+    const bad = check(evn, user);
+    if (bad) throw new Error(bad);
+    // PIN 只檢查有沒有被公文系統記住，擴充功能絕不填寫
+    if (!d.getElementById('rtbcPIN_CODE').value) throw new Error('憑證 PIN 碼沒有記住，請在視窗裡自己輸入後按確定');
+    // 「確定」按下後公文系統要開 localhost:61161 的簽章小視窗讀憑證卡；
+    // 程式 .click() 代按（沒有真人點擊身分）會跳「初始化卡片及讀卡機等硬體發生錯誤(P11錯誤)」，
+    // 所以改由背景用 chrome.debugger 送真的滑鼠點擊（2026-11-06 實測成功）；失敗才框紅請使用者按。
+    // 記下使用者按的是「確定」還是「離開」，視窗關掉後才知道是送出還是取消
+    let pressedOk = false;
+    d.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#RadButtonOK')) pressedOk = true; }, true);
+    await sleep(1500); // 讓簽核視窗初始化完
+    const auto = await trustedClickOk(f);
+    const what = `${evn} → ${user}`;
+    if (!auto.ok) {
+      const btn = d.getElementById('RadButtonOK');
+      if (btn) {
+        const st = d.createElement('style');
+        st.textContent = '#RadButtonOK{outline:4px solid #c0392b!important;outline-offset:3px;animation:gwPulse 1s ease-in-out infinite}'
+          + '@keyframes gwPulse{50%{outline-color:#f1c40f}}';
+        d.head.appendChild(st);
+        try { btn.focus(); } catch (e) { /* ignore */ }
+      }
+      window.postMessage({ type: 'GW_ARCHIVE_ASK', msg: `已核對：${what}、PIN 已記住。自動按確定沒成功（${auto.error}），請按紅框的「確定」完成簽章送出。` }, '*');
+    } else {
+      window.postMessage({ type: 'GW_ARCHIVE_ASK', msg: `${note}已核對（${what}）並自動按下「確定」，憑證簽章送出中…` }, '*');
+    }
+    const gone = await waitFor(() => !sendNextFrame(), 5 * 60 * 1000, 500);
+    if (!gone) throw new Error('「線上簽核傳送」還開著，沒有送出。要送出請按「確定」；不要就按「離開」');
+    if (!pressedOk) throw new Error('已離開「線上簽核傳送」，這份公文沒有送出');
+    return what;
+  }
+
+  async function archive() {
+    return sendNext('傳送歸檔', (evn, user) => (evn !== '存查歸檔' ? '傳送方式不是「存查歸檔」（是「' + evn + '」），請自己確認'
+      : user !== '檔管人員' ? '傳送對象不是「檔管人員」，請自己確認' : ''), '歸檔：');
+  }
+
+  // 上方選單有沒有這一項（新增、還沒存過的便簽，選單只有「檔案／簽稿／檢視」，存檔後才出現「傳送」）
+  function hasTopMenu(text) {
+    for (const el of document.querySelectorAll('.RadMenu[id]')) {
+      const m = window.$find && window.$find(el.id);
+      const it = m && m.findItemByText && m.findItemByText(text);
+      if (it && it.get_visible && it.get_visible() !== false && it.get_enabled() !== false) return true;
+    }
+    return false;
+  }
+  // 用公文系統自己的儲存（＝選單「簽稿 > 儲存」的 docFileManage.saveDoc(1)），等它存完
+  function saveDocNow() {
+    const fm = window.docFileManage;
+    const $j = window.jQuery;
+    if (fm && fm.saveDoc && $j && $j.Deferred) {
+      return new Promise((resolve) => {
+        const d = $j.Deferred((x) => fm.saveDoc(1, x));
+        $j.when(d).then(() => resolve(true), () => resolve(false));
+        setTimeout(() => resolve(false), 30000);
+      });
+    }
+    return Promise.resolve(clickTopMenu('儲存'));
+  }
+
+  // 各校案次號格式不同（有的學校建「01」、有的建「1」沒有前面的 0），遇 306 未立案時自動對切嘗試一次
+  function altCaseNo(c) {
+    const s = String(c || '').trim();
+    if (/^0\d+$/.test(s)) return s.replace(/^0+/, '') || '1';
+    if (/^\d$/.test(s)) return '0' + s;
+    return '';
+  }
+  window.__gwAltCaseNo = altCaseNo; // 給測試用
+
+  // 簽辦填好後的「傳送」：系統預設的陳核／會辦對象，對象不能空白
+  // 2026-12-01：上方本來就有「傳送」時，以前會跳過存檔直接按傳送；傳送自動存檔跳「『檔號』不可為空白」，
+  //   程式只等傳送視窗，最後停在「線上簽核傳送視窗沒有開出來」。現在一律先自己存檔並檢查，
+  //   傳送時才跳的也一樣處理：關掉訊息 → 重填檔號（等久一點）→ 再存再送，只重試一次。
+  async function sendSign(job) {
+    let retried = false;
+    let triedAltCase = false;
+    let curCaseNo = (job && job.caseNo) || '01';
+    const fixFileNo = async (err, where) => {
+      const text = err.text || err.alertText || '';
+      const isUnfiled = err.fixField === 'cls' || /分類號未立案|狀態碼\s*[：:]\s*306/.test(text);
+      if (isUnfiled) {
+        const alt = !triedAltCase && job && job.fileClass ? altCaseNo(curCaseNo) : '';
+        if (alt) {
+          triedAltCase = true;
+          curCaseNo = alt;
+          if (err.close) err.close();
+          await sleep(500);
+          await setFileNo(job.fileClass, alt, true);
+          await sleep(1000);
+          return;
+        }
+        throw needFix('公文系統說「' + text + '」：分類號 ' + ((job && job.fileClass) || '') + '（案次號試過 01 與 1）在貴校今年可能尚未立案或案次號不同，請到「我的設定」改成貴校案名維護表上的號碼', 'cls');
+      }
+      if (err.fatal || err.alertText) {
+        throw new Error(where + '時公文系統說「' + text + '」');
+      }
+      if (err.close) err.close();
+      await sleep(500);
+      if (retried || !job || !job.fileClass) {
+        throw new Error(where + '時系統說「' + text + '」：請自己按「檔號」點一下分類號 ' + ((job && job.fileClass) || '') + '，按確定後再按「儲存」「傳送」');
+      }
+      retried = true;
+      await setFileNo(job.fileClass, curCaseNo, true);
+      await sleep(1000);
+    };
+    const allowDecision = !!(job && job.allowDecisionSend);
+    const check = (evn, user) => {
+      if (/^退回/.test(evn)) return '傳送方式是「退回」，為安全起見請自己確認後再按確定';
+      if (/^決行/.test(evn)) {
+        if (!allowDecision) return '傳送方式是「決行」：為避免誤決行，請自己確認按確定（處室主任若常做第二層決行，可在「我的設定」勾選「允許第二層自動決行」）';
+        return '';
+      }
+      if (!/^(陳核|會辦|核稿)/.test(evn)) return '傳送方式是「' + (evn || '空白') + '」，不是陳核／會辦／核稿，請自己確認後傳送';
+      return !user ? '傳送對象是空的，請自己選好後傳送' : '';
+    };
+    for (;;) {
+      // 前面幾步（會辦單位、檔號）可能還在跟伺服器來回，等系統忙完再存，不然檔號可能還沒算數
+      await waitFor(() => !inPostBack(window), 8000);
+      await sleep(800);
+      await saveDocNow();
+      // 錯誤訊息會晚一點才跳；「傳送」本來就在時也要等一下看有沒有訊息（含任何系統訊息彈窗）
+      const done = await waitFor(() => fileNoError() || anySystemAlert() || (hasTopMenu('傳送') && 'ok'), 20000, 300);
+      const late = done === 'ok' ? await waitFor(() => fileNoError() || anySystemAlert(), 2000, 250) : null;
+      const err = (done && done !== 'ok' && done) || late || fileNoError() || anySystemAlert();
+      if (err) {
+        await fixFileNo(err, '存檔');
+        continue;
+      }
+      if (!done) throw new Error('存檔後還沒有出現「傳送」按鈕（內容都已幫您填好，請切到「便簽」分頁確認有無系統提示窗，或手動按上方「儲存」→「傳送」）');
+      await sleep(800);
+      try {
+        return await sendNext('傳送', check, '傳送：');
+      } catch (e) {
+        if (!e.fileNoErr) throw e;
+        await fixFileNo(e.fileNoErr, '傳送');
+      }
+    }
+  }
+  // 「確定」在最上層視窗中的位置（CSS 像素，含 iframe 位移），交給擴充功能點
+  function okPoint(f) {
+    const btn = f.document.getElementById('RadButtonOK');
+    if (!btn || !visible(btn)) return null;
+    const fe = f.frameElement;
+    const b = btn.getBoundingClientRect();
+    const r = fe.getBoundingClientRect();
+    const x = r.left + fe.clientLeft + b.left + b.width / 2;
+    const y = r.top + fe.clientTop + b.top + b.height / 2;
+    // 點的位置真的是確定按鈕才點（避免被別的視窗蓋住而點錯）
+    const hitFrame = document.elementFromPoint(x, y);
+    if (hitFrame !== fe) return null;
+    const hit = f.document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    if (!hit || !(hit === btn || btn.contains(hit))) return null;
+    return { x, y };
+  }
+  function trustedClickOk(f) {
+    const p = okPoint(f);
+    if (!p) return Promise.resolve({ ok: false, error: '確定按鈕被擋住或看不到' });
+    return new Promise((resolve) => {
+      const on = (ev) => {
+        if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TRUSTED_CLICK_RESULT') return;
+        window.removeEventListener('message', on);
+        clearTimeout(t);
+        resolve({ ok: ev.data.ok, error: ev.data.error });
+      };
+      const t = setTimeout(() => { window.removeEventListener('message', on); resolve({ ok: false, error: '擴充功能沒有回應' }); }, 10000);
+      window.addEventListener('message', on);
+      window.postMessage({ type: 'GW_TRUSTED_CLICK', x: p.x, y: p.y }, '*');
+    });
+  }
+  let busy = false;
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_ARCHIVE' || busy) return;
+    busy = true;
+    try {
+      await waitFor(() => document.readyState === 'complete' && !inPostBack(window), 20000, 200);
+      await waitFor(() => hasTopMenuReady('傳送歸檔'), 10000, 200);
+      await archive();
+      window.postMessage({ type: 'GW_ARCHIVE_DONE', ok: true, msg: '' }, '*');
+    } catch (err) {
+      window.postMessage({ type: 'GW_ARCHIVE_DONE', ok: false, msg: String(err && err.message || err) }, '*');
+    } finally {
+      busy = false;
+    }
+  });
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_SIGN_FILL' || busy) return;
+    busy = true;
+    const job = ev.data.job || {};
+    const steps = [];
+    const reply = (ok, msg, fix) => window.postMessage({ type: 'GW_SIGN_DONE', ok, msg, steps, fix }, '*');
+    try {
+      await waitFor(() => window.CKEDITOR && document.readyState === 'complete', 20000);
+      if (job.sendOnly) {
+        steps.push('便簽', '檔號', '決行層級', '內容'); // 頁面存檔後重新載入，接著只做傳送
+      } else {
+        await ensureSign(); steps.push('便簽');
+        if (!job.fileClass) throw needFix('還沒設定檔號：請到擴充功能「我的設定」填寫', 'cls');
+        await setFileNo(job.fileClass, job.caseNo || '01'); steps.push('檔號');
+        await setLevel(job.level || '第二層決行'); steps.push('決行層級');
+        await setContent(fillPlaceholders(job.text || '')); steps.push('內容');
+        const coList = (Array.isArray(job.coUnits) && job.coUnits.length)
+          ? job.coUnits
+          : (job.coUnit ? [{ unit: job.coUnit, parent: job.coUnitParent || '' }] : []);
+        if (coList.length) { await setCoUnits(coList); steps.push('會辦單位'); }
+      }
+      if (job.autoSend) {
+        await sleep(800);
+        const to = await sendSign(job); steps.push('傳送');
+        reply(true, to);
+      } else reply(true, '');
+    } catch (err) {
+      reply(false, String(err && err.message || err), err && err.gwFix);
+    } finally {
+      busy = false;
+    }
+  });
+  // 純本機從編輯頁擷取目前來文欄位與右側文稿總管附件名稱（供 Alt+Shift+E 轉寄 Email 使用）
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_EXTRACT_EMAIL_INFO') return;
+    const docs = [document];
+    for (let i = 0; i < window.frames.length; i++) {
+      try { docs.push(window.frames[i].document); } catch (e) { /* ignore */ }
+    }
+    let subject = '';
+    let agency = '';
+    let date = '';
+    let speed = '';
+    let bodyText = '';
+    for (const d of docs) {
+      const t = (d.body && d.body.innerText) || '';
+      if (!t || !/主\s*旨\s*[：:]/.test(t)) continue;
+      if (!subject) {
+        const ms = t.match(/主\s*旨\s*[：:]\s*([^\n]+(?:\n(?!說\s*明|正\s*本|副\s*本|開\s*會)[^\n]+){0,3})/);
+        if (ms) subject = ms[1].replace(/\s+/g, ' ').trim();
+      }
+      if (!speed) {
+        const mp = t.match(/速\s*別\s*[：:]\s*(最速件|速件|普通件)/);
+        if (mp) speed = mp[1];
+      }
+      if (!date) {
+        const md = t.match(/發\s*文\s*日\s*期\s*[：:]\s*([^\n]{6,26})/);
+        if (md) date = md[1].replace(/\s+/g, ' ').trim();
+      }
+      if (!agency) {
+        const ma = t.split(/\n/).slice(0, 8).map((x) => x.trim()).find((x) => /(函|書函|開會通知單|公告)$/.test(x) && !/主\s*旨|受文者/.test(x));
+        if (ma) agency = ma.replace(/\s*(函|書函|開會通知單|公告)$/, '').trim();
+      }
+      if (!bodyText) {
+        const mb = t.match(/說\s*明\s*[：:]\s*([\s\S]{1,1800}?)(?=\n(?:正\s*本|副\s*本|抄\s*本|擬\s*辦|決行)|$)/);
+        if (mb) bodyText = mb[1].trim();
+      }
+    }
+    const attachmentNames = [];
+    for (const d of docs) {
+      for (const el of d.querySelectorAll('[id*="RadTreeView_ManageID"] .rtIn, .RadTreeView .rtIn')) {
+        const nm = (el.textContent || '').trim();
+        if (nm && !/^(來文|本文|簽稿|附件|參考附件)/.test(nm) && !attachmentNames.includes(nm)) {
+          attachmentNames.push(nm);
+        }
+      }
+    }
+    window.postMessage({ type: 'GW_EMAIL_INFO_RESULT', info: { subject, agency, date, speed, bodyText, attachmentNames } }, '*');
+  });
+  window.postMessage({ type: 'GW_SIGN_READY' }, '*');
+})();
