@@ -704,9 +704,9 @@
     signSending = !!job.autoSend;
     if (signSending) {
       clickAllowed = true;
-      // 第一次存檔若讓頁面重新載入，載入後接著傳送（2 分鐘內、同文號才算）
-      try { chrome.storage.local.set({ pendingSendOnly: { docNo: jobDocNo, ts: Date.now(), label: job.label } }); } catch (e) { /* ignore */ }
     }
+    // 安全護欄：不再寫入重載後盲目自動補存的 pendingSendOnly（避免存檔異常重載時連撞公文系統後端）
+    try { chrome.storage.local.remove('pendingSendOnly'); } catch (e) { /* ignore */ }
     say(job.sendOnly ? '便簽已存檔，接著自動傳送…' : `填入中：${job.label}（檔號 ${job.fileClass}/${job.caseNo}、${job.level}）${job.autoSend ? '，填好後自動傳送' : ''}…`, false, 0);
     window.postMessage({ type: 'GW_SIGN_FILL', job }, '*');
   }
@@ -714,7 +714,13 @@
   function buildHelpHint(rawMsg, steps) {
     const m = String(rawMsg || '');
     if (/分類號未立案|306/.test(m)) {
-      return '\n👉 怎麼解決：點下方按鈕打開「我的設定」，照貴校以前辦過公文右上角的「分類號／案次號」修改後儲存即可';
+      return '\n👉 怎麼解決：1. 點下方按鈕打開「我的設定」，照貴校以前辦過公文右上角的「分類號／案次號」（注意 01 與 1 位數）修改後儲存　2. 回這份公文先關掉 306 提示窗，點左側「檔號」重選正確號碼後按「儲存」即可（外掛已安全暫停，絕不重複強制存檔）';
+    }
+    if (/404|檔案不存在/.test(m)) {
+      return '\n👉 怎麼解決：這份公文在公文系統後端的簽稿檔索引遺失，可先試點右側「文稿總管」切回原文，若仍空白請報文號與「狀態碼 404」請公文系統客服重建';
+    }
+    if (/Token|憑證已過期/i.test(m)) {
+      return '\n👉 怎麼解決：請直接把這個文書編輯視窗關掉，回到公文清單頁按 F5 重新整理後再點開這份公文即可';
     }
     if (/便簽沒有開出來|找不到右下角的「簽」/.test(m)) {
       return '\n👉 怎麼確認：1. 確認這份在「主辦公文」分頁（受會／決行公文不走簽辦）　2. 可先手動點一下右下角「簽」或按「切換到簽辦面板」再試一次';
@@ -776,13 +782,7 @@
     checking = true;
     try {
       const { pendingSign: job, pendingSendOnly: so } = await chrome.storage.local.get(['pendingSign', 'pendingSendOnly']);
-      if (!job && so) {
-        if (Date.now() - so.ts > 2 * 60 * 1000) { await chrome.storage.local.remove('pendingSendOnly'); return; }
-        if (pageDocNo() !== so.docNo) return;
-        await chrome.storage.local.remove('pendingSendOnly');
-        run({ docNo: so.docNo, label: so.label || '傳送', autoSend: true, sendOnly: true, fileClass: '', caseNo: '', level: '' });
-        return;
-      }
+      if (so) { await chrome.storage.local.remove('pendingSendOnly'); }
       if (!job) return;
       if (Date.now() - job.ts > MAX_AGE) { await chrome.storage.local.remove('pendingSign'); return; }
       const no = pageDocNo();
