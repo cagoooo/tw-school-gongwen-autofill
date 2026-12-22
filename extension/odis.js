@@ -974,7 +974,7 @@
     if (b) { b.disabled = true; b.textContent = '🗄 歸檔中…'; }
     const msg = item.tr && item.tr.querySelector('.gw-msg');
     if (msg) msg.textContent = `🗄 ${item.docNo} 批次歸檔中…`;
-    await chrome.storage.local.set({ pendingArchive: { docNo: item.docNo, ts: Date.now() } });
+    await chrome.storage.local.set({ pendingArchive: { docNo: item.docNo, subject: item.subject || '', ts: Date.now() } });
     item.send.click();
   }
   async function stopArchiveBatch(doc) {
@@ -1361,7 +1361,8 @@
       b.disabled = true;
       b.textContent = '🗄 歸檔中…';
       try {
-        await chrome.storage.local.set({ pendingArchive: { docNo, ts: Date.now() } });
+        const meta = rowMeta(tr);
+        await chrome.storage.local.set({ pendingArchive: { docNo, subject: (meta && meta.subject) || '', ts: Date.now() } });
       } catch (err) {
         if (isCtxInvalid(err)) { showReloadCard(doc); }
         if (msg) msg.textContent = '✗ 擴充功能已更新，請按上方「立即重新整理」';
@@ -1457,7 +1458,8 @@
           chrome.storage.local.get(BATCH_KEY, (br) => {
             const batchActive = !!(br && br[BATCH_KEY] && br[BATCH_KEY].active);
             if (batchActive) {
-              setTimeout(() => tickArchiveBatch(document), 600);
+              // 等上一個編輯視窗在 2.2 秒安全關閉完成後再啟動下一件，避免關窗計時器誤關新開視窗
+              setTimeout(() => tickArchiveBatch(document), 2800);
             } else if (r.ok) {
               setTimeout(() => location.reload(), 2500);
             }

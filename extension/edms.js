@@ -767,15 +767,65 @@
   });
 
   // ---------- 從公文系統清單送來的工作 ----------
-  // 左上角「文號1150007509」；只看可見的短文字元素，不受頁面其他文字影響
+  // 左上角「文號1150007509」；決行模式有時不在主頁可見文字，改多層掃描主頁＋同源 iframe＋隱藏欄位
+  const allSameOriginDocs = () => {
+    const docs = [document];
+    for (let i = 0; i < window.frames.length; i++) {
+      try {
+        if (window.frames[i].document) docs.push(window.frames[i].document);
+      } catch (e) { /* 跨網域略過 */ }
+    }
+    return docs;
+  };
   const pageDocNo = () => {
     for (const el of document.querySelectorAll('span, div, td, a, label')) {
       if (el.children.length) continue;
-      const m = (el.textContent || '').trim().match(/^文號\s*(\d{10})/);
+      const m = (el.textContent || '').trim().match(/^文號\s*[：:]?\s*(\d{10})/);
       if (m && el.getClientRects().length) return m[1];
     }
-    return '';
+    for (const d of allSameOriginDocs()) {
+      const txt = (d.body && (d.body.textContent || d.body.innerText)) || '';
+      const m = txt.match(/文號\s*[：:]?\s*(\d{10})/);
+      if (m) return m[1];
+      for (const inp of d.querySelectorAll('input[value]')) {
+        const nm = (inp.id || '') + ' ' + (inp.name || '');
+        const v = String(inp.value || '').trim();
+        if (/(?:DOC|GDOC|FILE)/i.test(nm) && /^\d{10}$/.test(v)) return v;
+      }
+    }
+    const um = (location.href + ' ' + (document.title || '')).match(/(?:docno|gdoc|doc_no|文號)[=：\s]*(\d{10})/i);
+    return um ? um[1] : '';
   };
+  const pageContainsText = (needle) => {
+    if (!needle) return false;
+    const norm = (s) => String(s || '').replace(/\s+/g, '');
+    const want = norm(needle);
+    if (!want) return false;
+    if (norm(location.href + ' ' + (document.title || '')).includes(want)) return true;
+    for (const d of allSameOriginDocs()) {
+      const txt = norm((d.body && (d.body.textContent || d.body.innerText)) || '');
+      if (txt.includes(want)) return true;
+      for (const inp of d.querySelectorAll('input[value]')) {
+        if (norm(inp.value).includes(want)) return true;
+      }
+    }
+    return false;
+  };
+  let archiveReadySince = 0;
+  function archiveJobMatchesPage(job) {
+    if (!job || !job.docNo) return false;
+    const no = pageDocNo();
+    if (no) return no === job.docNo;
+    if (pageContainsText(job.docNo)) return true;
+    const subj = String(job.subject || '').replace(/\s+/g, '').replace(/^(?:轉知|檢送|函轉|有關|關於|為)+/, '');
+    if (subj.length >= 8 && pageContainsText(subj.slice(0, 12))) return true;
+    // 決行存查頁面常只顯示來文本文（無收文文號且主旨可能在下捲區）：在無任何衝突文號且「傳送歸檔」已就緒穩定 1.8 秒後放行
+    if (Date.now() - (job.ts || 0) <= 25000) {
+      if (!archiveReadySince) archiveReadySince = Date.now();
+      if (Date.now() - archiveReadySince >= 1800) return true;
+    }
+    return false;
+  }
   let checking = false;
   async function tryPending() {
     if (checking || running) return;
@@ -797,13 +847,19 @@
   // ---------- 決行公文「🗄 歸檔」：公文製作在決行模式（有「傳送歸檔」）才切換成一鍵歸檔流程 ----------
   const hasArchiveMenu = () => [...document.querySelectorAll('a, span, div, li')]
     .some((e) => e.children.length <= 1 && e.textContent.trim() === '傳送歸檔' && e.getClientRects().length);
+  let closeEditorTimer = 0;
+  function cancelCloseEditor() {
+    if (closeEditorTimer) { clearTimeout(closeEditorTimer); closeEditorTimer = 0; }
+  }
   function triggerArchiveNow(docNoOverride) {
     if (archiving) return;
+    cancelCloseEditor();
     if (!hasArchiveMenu()) {
       say('目前頁面沒有「傳送歸檔」功能，請確認這份公文是否已在決行模式。', true, 8000);
       return;
     }
     archiving = true;
+    archiveReadySince = 0;
     hideGuide(false);
     hideArchiveGuide(false);
     archiveBtn.disabled = true;
@@ -814,18 +870,31 @@
     clickAllowed = true;
     window.postMessage({ type: 'GW_ARCHIVE', docNo }, '*');
   }
+  let archiveChecking = false;
   async function tryArchive() {
     syncMode();
-    if (archiving) return;
+    if (archiving || archiveChecking) return;
+    archiveChecking = true;
     try {
       const { pendingArchive: job } = await chrome.storage.local.get('pendingArchive');
-      if (!job) return;
-      if (Date.now() - job.ts > MAX_AGE) { await chrome.storage.local.remove('pendingArchive'); return; }
-      if (pageDocNo() !== job.docNo || !hasArchiveMenu()) return;
+      if (!job) { archiveReadySince = 0; return; }
+      if (Date.now() - job.ts > MAX_AGE) { archiveReadySince = 0; await chrome.storage.local.remove('pendingArchive'); return; }
+      if (!hasArchiveMenu()) { archiveReadySince = 0; return; }
+      if (!archiveJobMatchesPage(job)) return;
+      cancelCloseEditor();
       await chrome.storage.local.remove('pendingArchive');
       triggerArchiveNow(job.docNo);
-    } catch (e) { /* 擴充功能剛更新 */ }
+    } catch (e) { /* 擴充功能剛更新 */ } finally { archiveChecking = false; }
   }
+  try {
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.pendingArchive && ch.pendingArchive.newValue) {
+        archiveReadySince = 0;
+        cancelCloseEditor();
+        tryArchive();
+      }
+    });
+  } catch (e) { /* ignore */ }
   window.addEventListener('message', (ev) => {
     if (ev.source === window && ev.data && ev.data.type === 'GW_ARCHIVE_ASK') say(ev.data.msg, false, 0);
   });
@@ -859,9 +928,12 @@
   // 自己在分頁開的不關；等 2.5 秒讓結果訊息看得到、清單那一列先收到結果
   function closeEditorSoon() {
     if (window.name !== 'EDMS_Frame' && !window.opener) return;
-    setTimeout(() => {
+    cancelCloseEditor();
+    closeEditorTimer = setTimeout(() => {
+      closeEditorTimer = 0;
+      if (archiving || running) return;
       try { chrome.runtime.sendMessage({ type: 'GW_CLOSE_EDITOR' }); } catch (e) { try { window.close(); } catch (e2) { /* ignore */ } }
-    }, 2500);
+    }, 2200);
   }
 
   let modeObs = null;
@@ -877,6 +949,7 @@
       modeObs.observe(document.body, { childList: true, subtree: true });
     }
     tryPending();
+    tryArchive();
   }
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
 })();
