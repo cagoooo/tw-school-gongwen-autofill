@@ -2,7 +2,7 @@
 
 用法：
   python chat_notify.py event   有人留言、開議題、送 PR、複製專案時（由 GitHub 事件觸發）
-  python chat_notify.py watch   定時比對：Chrome 商店新評論與上架版本、各縣市 Fork 的新修改
+  python chat_notify.py watch   定時比對：Chrome 商店評論評分與上架版本、套件漏洞警報、各縣市 Fork 的新修改
   python chat_notify.py test    發一則測試訊息
 
 聊天室網址只從環境變數 CHAT_WEBHOOK 讀取（GitHub Secrets），絕不寫進程式或印出來。
@@ -95,7 +95,7 @@ def lines(url):
 def read_store():
     a, b = lines(STORE + '?hl=zh-TW'), lines(STORE + '/reviews?hl=zh-TW')
     cnt = next(x for x in b if re.fullmatch(r'[\d,]+ 個評分', x))
-    out = {'version': a[a.index('版本') + 1],
+    out = {'version': a[a.index('版本') + 1], 'count': int(re.sub(r'\D', '', cnt)),
            'average': float(next(x for x in b[:b.index(cnt)] if re.fullmatch(r'[0-5]\.\d', x))), 'reviews': {}}
     for i, x in enumerate(b):
         if x == '複製連結' and b[i - 1] == '檢舉違法內容':  # 只留雜湊與評論文字，不留姓名
@@ -115,6 +115,14 @@ def read_fork(full):
     return res
 
 
+def read_alerts():
+    """未解決的 Dependabot 警報，含 GitHub 自動略過的：pdf.js 列在開發套件會被略過，但它有打包進外掛。
+    狀態檔只記編號，公開的執行紀錄也不印內容。"""
+    return {str(a['number']): (a['dependency']['package']['name'], a['security_advisory']['severity'],
+                               a['security_advisory']['summary'], a['html_url'])
+            for a in gh(f'repos/{REPO}/dependabot/alerts?state=open,auto_dismissed&per_page=100')}
+
+
 def attempt(fn, *a):
     try:
         return fn(*a)
@@ -126,13 +134,15 @@ def attempt(fn, *a):
 def watch():
     old = json.loads(STATE.read_text('utf-8')) if STATE.exists() else None
     with cf.ThreadPoolExecutor(6) as ex:
-        store_job = ex.submit(attempt, read_store)
+        store_job, alert_job = ex.submit(attempt, read_store), ex.submit(attempt, read_alerts)
         forks = attempt(gh, f'repos/{REPO}/forks?per_page=100') or []
         fork_jobs = {f['full_name']: ex.submit(attempt, read_fork, f['full_name']) for f in forks}
+        alerts = alert_job.result()
         store, now = store_job.result(), {k: j.result() for k, j in fork_jobs.items()}
     prev = old or {'forks': {}, 'store': None, 'store_fail': 0}
     new = {'forks': {**prev['forks'], **{k: v for k, v in now.items() if v is not None}},
-           'store': store or prev['store'], 'store_fail': 0 if store else prev['store_fail'] + 1}
+           'store': store or prev['store'], 'store_fail': 0 if store else prev['store_fail'] + 1,
+           'alerts': sorted(alerts) if alerts is not None else prev.get('alerts')}
 
     if old:
         for name, branches in new['forks'].items():
@@ -140,7 +150,16 @@ def watch():
                 if (prev['forks'].get(name, {}).get(b) or {}).get('sha') != v['sha']:
                     push('🗺️ 縣市版本有新修改', [('專案', name), ('分支', b), ('最新一筆', v['last']), ('累計修改', f"{v['ahead']} 次")],
                          f'https://github.com/{name}/commits/{b}')
+        if alerts is not None and prev.get('alerts') is not None:
+            for n in sorted(set(alerts) - set(prev['alerts']), key=int):
+                pkg, level, text, url = alerts[n]
+                push('🛡️ 套件有漏洞警報', [('套件', pkg), ('嚴重程度', {'critical': '嚴重', 'high': '高', 'medium': '中', 'low': '低'}.get(level, level)),
+                                     ('說明', text)], url, '看警報')
         if store and prev['store']:
+            silent = store['count'] - prev['store'].get('count', store['count']) - len(set(store['reviews']) - set(prev['store']['reviews']))
+            if silent > 0:
+                push('⭐ 商店有新評分', [('說明', f"多了 {silent} 個只給星星、沒寫字的評分"), ('目前平均', f"{store['average']} 分，共 {store['count']} 個")],
+                     STORE + '/reviews', '看評分')
             for k, text in store['reviews'].items():
                 if k not in prev['store']['reviews']:
                     push('⭐ 商店有新評論', [('內容', text), ('目前平均', f"{store['average']} 分")], STORE + '/reviews', '看評論')
@@ -159,7 +178,7 @@ def watch():
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
             f.write(f'changed={str(changed).lower()}\n')
-    print(f"第一次執行，只記錄起點" if not old else '比對完成', f"Fork {len(new['forks'])} 個，商店{'讀取成功' if store else '讀取失敗'}")
+    print(f"第一次執行，只記錄起點" if not old else '比對完成', f"Fork {len(new['forks'])} 個，商店{'讀取成功' if store else '讀取失敗'}，警報{'讀取成功' if alerts is not None else '讀取失敗'}")
 
 
 if __name__ == '__main__':
@@ -169,5 +188,5 @@ if __name__ == '__main__':
     elif mode == 'watch':
         watch()
     elif mode == 'test':
-        push('✅ 公文小幫手通知已接上', [('會通知什麼', '新留言、新議題、送回來的修改、新的複製、商店新評論與上架、縣市版本有新修改'),
+        push('✅ 公文小幫手通知已接上', [('會通知什麼', '新留言、新議題、送回來的修改、新的複製、商店新評論與上架、套件漏洞警報、縣市版本有新修改'),
                                 ('提醒', '這是測試訊息，看到就代表成功了～')], REPO_URL, '打開公開專案')

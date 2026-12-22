@@ -1,6 +1,6 @@
 name: 通知維護者
 
-# 有人留言、開議題、送 PR、複製專案時即時通知；另外每 20 分鐘比對商店評論與各縣市版本
+# 有人留言、開議題、送 PR、複製專案時即時通知；另外每 20 分鐘比對商店評論、漏洞警報與各縣市版本
 # pull_request_target 只讀事件資料、只取用主分支的程式，絕不簽出或執行 PR 送來的內容
 on:
   issues:
@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  vulnerability-alerts: read
 
 jobs:
   notify:
