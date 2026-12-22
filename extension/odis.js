@@ -130,7 +130,8 @@
       .gw-btn.sign { background: #8a4b08; border-color: #8a4b08; }
       .gw-btn.sign.review { background: #6d28d9; border-color: #6d28d9; }
       .gw-btn.archive { background: #1f4e79; border-color: #1f4e79; }
-      .gw-signmenu { position: absolute; z-index: 2147483000; width: 290px; background: #fff; border: 2px solid #8a4b08; border-radius: 8px;
+      .gw-signmenu { position: absolute; z-index: 2147483000; width: 290px; max-height: min(78vh, calc(100vh - 28px)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+        background: #fff; border: 2px solid #8a4b08; border-radius: 8px;
         box-shadow: 0 6px 20px rgba(0,0,0,.3); padding: 8px; font: 14px/1.5 "Microsoft JhengHei", sans-serif; color: #1c2a21; text-align: left; }
       .gw-sm-h { font-weight: bold; margin: 0 22px 6px 0; }
       .gw-sm-auto { display: block; font-size: 13px; margin: 0 0 6px; color: #8e1f14; font-weight: bold; }
