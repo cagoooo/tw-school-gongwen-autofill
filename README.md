@@ -97,6 +97,17 @@ flowchart LR
 
 👉 想把這套系統改成**台北、新北、台中、台南、高雄或其他縣市版本**？請直接看超詳細的 **[外縣市改造實戰手冊（docs/ADAPTATION-GUIDE.md）](docs/ADAPTATION-GUIDE.md)**，裡面連用 AI Agent 輔助改造的提問範本都準備好了！
 
+### 🗺️ 各縣市版本
+
+各縣市的公文系統不同，由各縣市的夥伴**各自維護**，請依學校所在縣市選擇：
+
+| 縣市 | 版本 | 維護者 |
+|---|---|---|
+| 桃園市 | 本專案 | 阿凱老師 |
+| 高雄市 | [高雄版（feat/kaohsiung）](https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung) | [@sj115566](https://github.com/sj115566) |
+
+> 其他縣市的版本由該維護者開發與發布，本專案沒有實測，安裝與使用問題請洽該版本的維護者。改好自己縣市的版本後，歡迎開 Issue 告訴我們，我們會把連結加上來。
+
 ---
 
 ## 🔒 資安與隱私承諾
@@ -170,7 +181,7 @@ node test/a11y-axe.js path/to/某公文_print.pdf path/to/某公文_ATTACH1.pdf
 
 非常歡迎全台各縣市的資訊組長、行政老師與熱心開發者一起讓台灣校園行政少一點重複複製貼上！
 - 🙏 **特別致謝**：感謝 **桃園市立自強國中資訊組** 實機調校並大方分享 NSS（New SiteServer）校網公告對接層（MAIN world 整包填表橋接、CKEditor 5 清單攤平防編號重複與逐欄驗證機制），讓全桃園 XOOPS 與 NSS 學校都能一套外掛通吃！
-- 想把自己的縣市公文系統加進來，或分享貴縣市系統的 DOM 結構 → 歡迎開 [新縣市適配討論 Issue](https://github.com/cagoooo/tw-school-gongwen-autofill/issues/new?template=new-county-adaptation.yml)
+- 改好自己縣市的版本想放上連結，或分享貴縣市系統的 DOM 結構 → 歡迎開 [新縣市適配討論 Issue](https://github.com/cagoooo/tw-school-gongwen-autofill/issues/new?template=new-county-adaptation.yml)
 - 遇到公文解析異常或欄位沒對上 → 歡迎填寫 [問題回報單](https://github.com/cagoooo/tw-school-gongwen-autofill/issues/new?template=bug-report.yml)（**提醒：上傳截圖或範例文字前請務必遮罩所有老師、長官與學生個資**）
 - 貢獻指南請見 [CONTRIBUTING.md](CONTRIBUTING.md)
 
