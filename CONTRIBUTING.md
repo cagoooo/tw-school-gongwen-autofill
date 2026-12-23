@@ -31,6 +31,7 @@ node test/peer-features.js
 node test/odis-signmenu-close.js extension/odis.js
 node test/odis-sign-late.js extension/odis.js
 node test/odis-note-approval.js extension/odis.js
+node test/setup-fix.js extension
 
 # 若有安裝 Python + Playwright，建議加跑真實 Chromium 驗證
 python test/load-in-chromium.py extension
