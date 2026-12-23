@@ -36,6 +36,7 @@ BASIC = [
     ['node', 'test/edms-send.js', 'extension/edms-main.js'],
     ['node', 'test/incoming-time.js', 'extension/edms-main.js'],
     ['node', 'test/setup-fix.js', 'extension'],
+    ['node', 'test/diag-copy.js', 'extension'],
     [PY, 'test/county-pack.py'],
     [PY, 'tools/county_pack.py', 'check'],
 ]
@@ -45,6 +46,7 @@ BROWSER = [
     [PY, 'test/new-user-onboarding.py'],
     [PY, 'test/setup-fix-options.py'],
     [PY, 'test/edms-fab-guide.py'],
+    [PY, 'test/diag-copy-chromium.py'],
     [PY, 'test/ux-v48-chromium.py'],
 ]
 

@@ -262,6 +262,7 @@
         }
         console.error('[公文自動填入]', err);
         setMsg('✗ ' + (err && err.message ? err.message : err));
+        if (globalThis.GW_DIAG) msg.append(' ', GW_DIAG.button(doc, { place: 'list', err }, 'gw-btn'));
       } finally {
         post.disabled = save.disabled = emailBtn.disabled = false;
       }
@@ -1012,6 +1013,7 @@
       <button type="button" class="gw-mbtn pri" id="gw-bb-resume" title="${state.paused ? '這一件會列入「待確認」，不會重送' : '重新檢查進度'}">${state.paused ? '▶ 看過了，繼續下一件' : '▶ 檢查並續送'}</button>
       <button type="button" class="gw-mbtn danger" id="gw-bb-stop">停止批次</button>
     </div>`;
+    if (state.paused && globalThis.GW_DIAG) bar.lastElementChild.append(GW_DIAG.button(doc, { place: 'batch', code: state.diag }, 'gw-mbtn'));
     for (const ev of ['mousedown', 'mouseup', 'dblclick']) bar.addEventListener(ev, (e) => e.stopPropagation());
     bar.querySelector('#gw-bb-stop').addEventListener('click', () => stopArchiveBatch(doc));
     const resume = bar.querySelector('#gw-bb-resume');
@@ -1052,7 +1054,7 @@
       const settle = async (key) => {
         st[key] = [...new Set([...(st[key] || []), st.current])];
         st.queue = (st.queue || []).filter((q) => q.docNo !== st.current);
-        Object.assign(st, { current: '', paused: false, reason: '', letGo: '', ts: Date.now() });
+        Object.assign(st, { current: '', paused: false, reason: '', diag: '', letGo: '', ts: Date.now() });
         await chrome.storage.local.set({ [BATCH_KEY]: st });
       };
       if (result && result.ok) {
@@ -1063,6 +1065,7 @@
         const listed = cands.some((c) => c.docNo === st.current);
         stopBatchPoll();
         st.paused = true;
+        st.diag = globalThis.GW_DIAG ? GW_DIAG.classify(result ? result.msg : '沒收到歸檔結果') : ''; // 只存代碼
         st.reason = result ? `文號 ${st.current} 未完成（請手動確認憑證視窗或該件狀態）`
           : listed ? `文號 ${st.current} 還沒收到歸檔結果（請看公文製作視窗有沒有開出來、是否在等憑證）`
             : `文號 ${st.current} 已不在清單上，但沒收到歸檔成功的結果（請到公文系統確認是否已歸檔）`;
