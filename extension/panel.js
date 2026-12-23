@@ -325,7 +325,7 @@
   // ---------- Word／Excel 附件轉 PDF（校網無障礙規範：非開放格式要轉檔） ----------
   const OFFICE = /\.(docx?|xlsx?|pptx?|rtf)$/i;
   const CONVERT_HELP = {
-    NO_HOST: '這台電腦還沒安裝自動轉 PDF 元件（可點下方「🔄 改選已轉好的 PDF／ODT」直接替換，或由資訊組執行一次 native\\install-converter.bat）',
+    NO_HOST: '這台電腦尚未安裝「Word 自動轉 PDF」選用元件（可將原檔另存 PDF 後點下方「🔄 改選已轉好的 PDF／ODT」直接替換，或由資訊組點右上角外掛「⚙ 設定 → ❓ 幫助」一鍵複製安裝指令）',
     NO_LIBREOFFICE: '這台電腦找不到 LibreOffice 或 Microsoft Office，無法自動轉 PDF',
     TIMEOUT: '本機轉檔超過 120 秒未完成',
     BAD_INPUT: '不支援的檔案格式',

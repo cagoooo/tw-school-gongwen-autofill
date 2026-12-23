@@ -1213,9 +1213,22 @@
         });
         lines.push(conv && conv.installed
           ? '✓ Word 轉 PDF 本機元件：已安裝'
-          : '○ Word 轉 PDF 本機元件：未安裝（選配，一般 PDF 與簽辦完全不受影響）');
+          : '○ Word 轉 PDF 本機元件：未安裝（選配，一般 PDF 與簽辦完全不受影響；需要時可在下方常見問題複製一鍵安裝指令）');
       }
       box.textContent = lines.join('\n');
+    });
+  }
+  const copyConvBtn = $('#copy-conv-cmd');
+  if (copyConvBtn) {
+    const CONV_INSTALL_CMD = 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=$env:LOCALAPPDATA+\'\\GongwenConverter\'; mkdir $d -Force|Out-Null; $b=\'https://raw.githubusercontent.com/cagoooo/tw-school-gongwen-autofill/main/extension/native/\'; \'gw-convert-host.bat\',\'gw-convert-host.ps1\',\'install-converter.bat\',\'install-converter.ps1\'|%{iwr -UseBasicParsing ($b+$_) -OutFile ($d+\'\\\'+$_)}; & ($d+\'\\install-converter.ps1\')"';
+    copyConvBtn.addEventListener('click', async () => {
+      const msgEl = $('#copy-conv-msg');
+      try {
+        await navigator.clipboard.writeText(CONV_INSTALL_CMD);
+        if (msgEl) msgEl.textContent = '✓ 已複製！請在老師本人 Windows 帳號開一般命令提示字元（不用系統管理員）貼上按 Enter';
+      } catch (e) {
+        if (msgEl) msgEl.textContent = '⚠ 複製失敗，請改用 GitHub 下載 extension/native 執行 install-converter.bat';
+      }
     });
   }
   // 幫助與更新亮點抽屜（自動帶入版本號＋Tab 鎖焦點）
