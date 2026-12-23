@@ -32,13 +32,21 @@ node test/odis-signmenu-close.js extension/odis.js
 node test/odis-sign-late.js extension/odis.js
 node test/odis-note-approval.js extension/odis.js
 node test/setup-fix.js extension
+python test/county-pack.py
 
 # 若有安裝 Python + Playwright，建議加跑真實 Chromium 驗證
 python test/load-in-chromium.py extension
 python test/ux-v48-chromium.py
 ```
 
-## 4. Commit 與 PR 建議
+## 4. 加入其他縣市的版本
+
+- 縣市專用的程式請放在 `extension/<縣市代號>-*.js`（例如高雄 `kcg-*.js`），共用檔只留掛鉤，沒有載入轉接檔時行為要跟原本相同。
+- 新縣市請在 `tools/counties.json` 登記檔名前綴、網域、說明文件與測試檔。
+- `python tools/county_pack.py check` 會確認桃園版不會多出其他縣市的檔案、網站或權限。
+- 這個專案的內容由另一份原始碼同步過來，所以 PR 不會直接在這裡按合併，而是先收進原始碼、保留您的作者名稱，再同步回來，PR 之後會關閉並附上對應的提交。
+
+## 5. Commit 與 PR 建議
 
 - Commit 訊息建議使用繁體中文，前綴可用 `feat:`、`fix:`、`docs:`、`refactor:`、`test:`。
 - 每個 PR 請說明「解決了哪個實務痛點」「改了哪些檔案」「怎麼驗證的」。

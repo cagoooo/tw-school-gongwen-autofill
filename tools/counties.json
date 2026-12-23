@@ -1,0 +1,17 @@
+{
+  "說明": "縣市登記表。extension/ 可以同時放各縣市的轉接檔，打包桃園版時會依這張表把其他縣市的檔案與網域拿掉。新縣市要先在這裡登記，才收得進來。",
+  "home": "tycg",
+  "counties": {
+    "tycg": {
+      "name": "桃園市",
+      "hosts": ["tyc.edu.tw", "tycg.gov.tw"]
+    },
+    "kcg": {
+      "name": "高雄市",
+      "filePrefix": "kcg-",
+      "hosts": ["kcg.gov.tw", "kh.edu.tw"],
+      "docs": ["docs/KAOHSIUNG-INSTALL.md"],
+      "tests": ["test/kaohsiung-*.js"]
+    }
+  }
+}
