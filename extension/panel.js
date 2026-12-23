@@ -4,13 +4,52 @@
  */
 (function () {
   'use strict';
-  if (window.__gongwenPanel) return;
+  if (window.__gongwenPanelLoaded) return;
+  window.__gongwenPanelLoaded = true;
   const pageType = (new URLSearchParams(location.search).get('type') || '').toLowerCase();
   // XOOPS 校網模組的「行事曆」等頁面也共用 op=school_content_create（只差在 type=calendar）；非公告頁不啟動也不覆蓋記憶網址
   if (pageType && pageType !== 'news') return;
-  const form = document.getElementById('myForm');
-  if (!form || !document.getElementById('content_title')) return;
+
+  // NSS（New SiteServer）校網：表單是 SPA，老師可能先在列表頁停超過 30 秒才點「新增公告」；
+  // 先記下公文系統送來的 #gongwen-handoff／#gongwen-open 標記，並持續偵測 SPA 切換：進表單顯示、離開表單自動收起。
+  const NSS = globalThis.GongwenNSS || null;
+  const IS_NSS = !!(NSS && NSS.isNssPath(location.pathname));
+  let pendingHandoffHash = /gongwen-handoff/.test(location.hash);
+  let pendingOpenHash = /gongwen-open/.test(location.hash);
+  let nssPanelCtrl = null;
+  if (IS_NSS) {
+    const syncNssLifecycle = () => {
+      const onForm = NSS.isNssFormPage(document, location.pathname);
+      if (onForm) {
+        if (!nssPanelCtrl) nssPanelCtrl = initPanel();
+        if (nssPanelCtrl) nssPanelCtrl.setActive(true);
+      } else if (nssPanelCtrl) {
+        nssPanelCtrl.setActive(false);
+      }
+    };
+    let nssTimer = 0;
+    const scheduleNssSync = () => {
+      if (nssTimer) return;
+      nssTimer = setTimeout(() => { nssTimer = 0; syncNssLifecycle(); }, 200);
+    };
+    new MutationObserver(scheduleNssSync).observe(document.documentElement, { childList: true, subtree: true });
+    window.addEventListener('popstate', scheduleNssSync);
+    window.addEventListener('hashchange', () => {
+      if (/gongwen-handoff/.test(location.hash)) pendingHandoffHash = true;
+      if (/gongwen-open/.test(location.hash)) pendingOpenHash = true;
+      scheduleNssSync();
+    });
+    setInterval(syncNssLifecycle, 1200);
+    syncNssLifecycle();
+    return;
+  }
+  if (!document.getElementById('myForm') || !document.getElementById('content_title')) return;
+  initPanel();
+
+  function initPanel() {
+  if (window.__gongwenPanel) return nssPanelCtrl;
   window.__gongwenPanel = true;
+  const form = IS_NSS ? (document.querySelector('form') || document.body) : document.getElementById('myForm');
 
   const P = globalThis.GongwenParser;
   const pdfjsLib = globalThis.pdfjsLib;
@@ -38,9 +77,12 @@
   // ---------- 讀取校網表單上的選項 ----------
   const labelOf = (el) => (el.closest('label') ? el.closest('label').innerText : (el.parentElement ? el.parentElement.innerText : '')).trim();
   // 非網站總管理員（一般教師／組長）登入 XOOPS 時，form.uid 可能是 <input type="hidden"> 而非 <select>，沒有 .options
-  const uidSelect = form.uid && form.uid.options ? form.uid : null;
+  const uidSelect = IS_NSS ? null : (form.uid && form.uid.options ? form.uid : null);
   const pageUids = [...(uidSelect ? uidSelect.options : [])].map((o) => ({ value: o.value, text: o.text }));
-  const pageTags = [...form.querySelectorAll('input[name="tags[]"]')].map((el) => ({ value: el.value, text: labelOf(el), el }));
+  const nssCats = IS_NSS ? NSS.discoverCategories(document) : [];
+  const pageTags = IS_NSS
+    ? nssCats.map((text) => ({ value: text, text, el: null }))
+    : [...form.querySelectorAll('input[name="tags[]"]')].map((el) => ({ value: el.value, text: labelOf(el), el }));
 
   // ---------- 介面 ----------
   const host = document.createElement('div');
@@ -133,8 +175,11 @@
         <div class="hint">已自動去掉「檢送…」「…請查照」等公文用語，可自行修改</div>
         <label class="f" for="uid">發布者</label>
         <select id="uid"></select>
-        <label class="f" for="tag">標籤</label>
+        <input type="text" id="publisher" placeholder="例如：資訊組長" hidden>
+        <label class="f" for="${IS_NSS ? 'tagNss' : 'tag'}">${IS_NSS ? '同步顯示至分類' : '標籤'}</label>
         <select id="tag"></select>
+        <input type="text" id="tagNss" list="tagNssList" placeholder="留空＝不加分類，可直接選或輸入貴校分類名稱" hidden>
+        <datalist id="tagNssList"></datalist>
         <label class="f" for="disable">下架時間</label>
         <input type="text" id="disable" placeholder="YYYY-MM-DD HH:MM:SS">
         <div class="hint" id="disableReason"></div>
@@ -158,7 +203,7 @@
           <button class="ghost" id="reset">重新選檔</button>
           <button class="primary" id="fill">填入校網表單</button>
         </div>
-        <div class="hint">按下後只會「填好表單」，不會自動送出。請檢查畫面後，自己按頁面下方的「儲存」。</div>
+        <div class="hint">按下後只會「填好表單」，不會自動送出。請檢查畫面後，自己按頁面下方的「${IS_NSS ? '發布' : '儲存'}」。</div>
       </div>
     </div>
   </section>`;
@@ -170,21 +215,44 @@
   } catch (e) { /* ignore */ }
   const ui = {
     launcher: $('launcher'), drawer: $('drawer'), close: $('close'), drop: $('drop'), file: $('file'),
-    status: $('status'), result: $('result'), meta: $('meta'), title: $('title'), uid: $('uid'), tag: $('tag'),
+    status: $('status'), result: $('result'), meta: $('meta'), title: $('title'), uid: $('uid'), publisher: $('publisher'),
+    tag: $('tag'), tagNss: $('tagNss'), tagNssList: $('tagNssList'),
     disable: $('disable'), disableReason: $('disableReason'), files: $('files'), links: $('links'),
     linksLabel: $('linksLabel'), includeSubject: $('includeSubject'), saveCopy: $('saveCopy'), preview: $('preview'), a11y: $('a11y'), fill: $('fill'), reset: $('reset'),
   };
-  settings.get().then((cfg) => { ui.saveCopy.checked = cfg.saveCopy !== false; });
+  settings.get().then((cfg) => {
+    ui.saveCopy.checked = cfg.saveCopy !== false;
+    if (IS_NSS) {
+      const ed = (globalThis.GW_EDITION && globalThis.GW_EDITION.defaults) || {};
+      ui.publisher.value = String((cfg.gwConfig && cfg.gwConfig.title) || ed.title || '').trim();
+    }
+  });
   ui.saveCopy.addEventListener('change', () => settings.set({ saveCopy: ui.saveCopy.checked }));
 
   for (const o of pageUids) ui.uid.add(new Option(o.text, o.value));
-  if (!pageUids.length) {
-    const uidLabel = root.querySelector('label[for="uid"]');
-    if (uidLabel) uidLabel.style.display = 'none';
+  if (IS_NSS) {
     ui.uid.style.display = 'none';
+    ui.publisher.hidden = false;
+    ui.tag.style.display = 'none';
+    ui.tagNss.hidden = false;
+    const fillCatList = (cats) => {
+      ui.tagNssList.textContent = '';
+      for (const c of cats) {
+        const opt = document.createElement('option');
+        opt.value = c;
+        ui.tagNssList.appendChild(opt);
+      }
+    };
+    fillCatList(nssCats);
+  } else {
+    if (!pageUids.length) {
+      const uidLabel = root.querySelector('label[for="uid"]');
+      if (uidLabel) uidLabel.style.display = 'none';
+      ui.uid.style.display = 'none';
+    }
+    for (const t of pageTags) ui.tag.add(new Option(t.text, t.text));
+    ui.tag.add(new Option('（不設標籤）', ''));
   }
-  for (const t of pageTags) ui.tag.add(new Option(t.text, t.text));
-  ui.tag.add(new Option('（不設標籤）', ''));
 
   let state = null; // { g, attachments:[{file, name, include, isMain}], links:[{url,label,include}] }
 
@@ -402,12 +470,24 @@
       const ed = (globalThis.GW_EDITION && globalThis.GW_EDITION.defaults) || {};
       const myTitle = String((cfg.gwConfig && cfg.gwConfig.title) || ed.title || '').trim();
       const mine = myTitle ? pageUids.find((o) => o.text.trim().startsWith(myTitle)) || pageUids.find((o) => o.text.includes(myTitle)) : null;
+      if (IS_NSS && !ui.publisher.value.trim() && myTitle) ui.publisher.value = myTitle;
       ui.uid.value = !pageUids.length ? ''
         : pageUids.some((o) => o.value === String(cfg.uid)) ? String(cfg.uid)
           : mine ? mine.value
             : (uidSelect ? uidSelect.value : '');
-      const tag = P.guessTag(g, title);
-      ui.tag.value = pageTags.some((t) => t.text === tag) ? tag : '';
+      if (IS_NSS) {
+        const freshCats = NSS.discoverCategories(document);
+        ui.tagNssList.textContent = '';
+        for (const c of freshCats) {
+          const opt = document.createElement('option');
+          opt.value = c;
+          ui.tagNssList.appendChild(opt);
+        }
+        ui.tagNss.value = NSS.pickCategory(NSS.guessCategoryCandidates(title, g.subject), freshCats) || '最新消息';
+      } else {
+        const tag = P.guessTag(g, title);
+        ui.tag.value = pageTags.some((t) => t.text === tag) ? tag : '';
+      }
       const dis = P.guessDisableTime(g, new Date());
       ui.disable.value = dis.value;
       ui.disableReason.textContent = dis.reason;
@@ -686,12 +766,60 @@
     if (!/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(ui.disable.value.trim()) && ui.disable.value.trim()) {
       return setStatus('下架時間格式要像 2026-11-17 23:59:59（也可以留空＝不下架）。', 'err');
     }
-    const existing = await askEditorLength();
-    const curTitle = ((document.getElementById('content_title') || form.title || {}).value || '').trim();
+    const existing = IS_NSS ? NSS.editorTextLength(document) : await askEditorLength();
+    const curTitle = IS_NSS
+      ? ((NSS.findTitleInput(document) || {}).value || '').trim()
+      : ((document.getElementById('content_title') || form.title || {}).value || '').trim();
     if ((curTitle || existing > 0) &&
       !window.confirm('表單上已經有內容，要用公文內容覆蓋嗎？')) return;
 
     try {
+      if (IS_NSS) {
+        // NSS：標題／CKEditor5 內文（自動攤平清單防重複編號）／分類／下架日期／附件逐列新增；永遠不按發布或草稿
+        const usedN = new Set();
+        const nssFiles = [];
+        for (const a of state.attachments.filter((x) => x.include)) {
+          let name = P.sanitizeFileName(a.name || a.file.name) || a.file.name;
+          const ext = (a.file.name.match(/\.[A-Za-z0-9]+$/) || [''])[0];
+          if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
+          let n = 2;
+          const base = name.replace(/(\.[A-Za-z0-9]+)$/, '');
+          while (usedN.has(name.toLowerCase())) name = `${base}(${n++})${ext}`;
+          usedN.add(name.toLowerCase());
+          nssFiles.push({ file: new File([a.file], name, { type: a.file.type || 'application/octet-stream', lastModified: a.file.lastModified }), name });
+        }
+        setStatus('填入 NSS 表單中…（附件逐列新增，請稍候）');
+        const publisher = ui.publisher.value.trim();
+        const nssCategory = ui.tagNss.value.trim();
+        for (const f of nssFiles) f.buffer = await f.file.arrayBuffer();
+        let rep = await NSS.fillFormViaBridge({
+          title, publisher, html: currentHtml(), category: nssCategory,
+          disableTime: ui.disable.value.trim(), files: nssFiles,
+        });
+        if (!rep) {
+          rep = await NSS.fillForm(document, {
+            title, publisher, html: currentHtml(), category: nssCategory,
+            disableTime: ui.disable.value.trim(), files: nssFiles,
+          });
+        }
+        if (state && !state.statCounted) { state.statCounted = true; bumpManualPostStat(); }
+        const missing = [];
+        if (!rep.title) missing.push('標題');
+        if (publisher && !rep.publisher) missing.push('發布者');
+        if (nssCategory && !rep.category) missing.push('分類「' + nssCategory + '」');
+        if (ui.disable.value.trim() && !rep.disable) missing.push('下架日期');
+        for (const f of rep.attachments.failed) missing.push('附件「' + (f.name || '未命名') + '」' + (f.error ? '（' + f.error + '）' : ''));
+        if (missing.length) {
+          const diag = (rep.details || []).length ? '\n\n🔍 診斷明細（可截圖回報至許願池或 GitHub Issues 協助排查）：\n' + rep.details.join('\n') : '';
+          setStatus('⚠ 以下項目沒填進去，請在表單手動補上：' + missing.join('、') + '。其餘已填好，補完檢查後自己按「發布」。' + diag, 'err');
+          toast('⚠ 有項目沒填進去：' + missing.join('、') + '\n面板保持開啟，請對照表單手動補上後再發布。');
+        } else {
+          ui.drawer.classList.remove('open');
+          toast(`已填好：${rep.publisher ? '發布者、' : ''}標題、內文${rep.category ? '、分類「' + nssCategory + '」' : ''}、${rep.attachments.done.length} 個附檔${rep.disable ? '、下架日期' : ''}。` +
+            '\n請檢查一下，沒問題就按下方「發布」（小幫手不會自動發布）。');
+        }
+        return;
+      }
       // 標題
       const t = document.getElementById('content_title');
       t.value = title;
@@ -748,16 +876,15 @@
 
   // ---------- 從公文系統「📤 送校網」接手 ----------
   const hasRuntime = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage;
-  if (hasRuntime) {
-    // 只有「新增公告」頁（type=news 或未指定）才記住網址，避免開過行事曆（type=calendar）誤蓋掉公告網址
-    if (!pageType || pageType === 'news') {
-      settings.set({ createUrl: location.href.split('#')[0] });
-    }
-    if (/gongwen-open/.test(location.hash)) {
-      history.replaceState(null, '', location.href.split('#')[0]);
+  function consumeHandoffIfNeeded() {
+    if (!hasRuntime) return;
+    if (pendingOpenHash || /gongwen-open/.test(location.hash)) {
+      pendingOpenHash = false;
+      try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* ignore */ }
       ui.drawer.classList.add('open');
-    } else if (/gongwen-handoff/.test(location.hash)) {
-      history.replaceState(null, '', location.href.split('#')[0]);
+    } else if (pendingHandoffHash || /gongwen-handoff/.test(location.hash)) {
+      pendingHandoffHash = false;
+      try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* ignore */ }
       ui.drawer.classList.add('open');
       setStatus('正在接收公文系統送來的檔案…');
       chrome.runtime.sendMessage({ type: 'GW_TAKE' }, (res) => {
@@ -778,6 +905,13 @@
       });
     }
   }
+  if (hasRuntime) {
+    // 只有「新增公告」頁（type=news 或未指定）才記住網址，避免開過行事曆（type=calendar）誤蓋掉公告網址
+    if (!pageType || pageType === 'news') {
+      settings.set({ createUrl: location.href.split('#')[0] });
+    }
+    consumeHandoffIfNeeded();
+  }
 
   function toast(msg) {
     const el = document.createElement('div');
@@ -788,5 +922,19 @@
     root.appendChild(el);
     setTimeout(() => el.remove(), 9000);
     el.addEventListener('click', () => el.remove());
+  }
+
+  return {
+    setActive(active) {
+      if (active) {
+        if (document.body && !host.isConnected) document.body.appendChild(host);
+        host.hidden = false;
+        consumeHandoffIfNeeded();
+      } else {
+        ui.drawer.classList.remove('open');
+        host.hidden = true;
+      }
+    },
+  };
   }
 })();

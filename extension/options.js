@@ -113,6 +113,7 @@
   function hasFullNewsParams(u) {
     try {
       const p = new URL(u);
+      if (/\/nss\//i.test(p.pathname)) return true;
       const t = (p.searchParams.get('type') || '').toLowerCase();
       return /op=school_content_create/i.test(p.search) && !!p.searchParams.get('department_id') && !!p.searchParams.get('page_id') && (!t || t === 'news');
     } catch (e) { return false; }
@@ -128,6 +129,8 @@
       const tilde = p.pathname.match(/^\/(~[^/]+)/);
       const prefix = tilde ? '/' + tilde[1] : '';
       const t = (p.searchParams.get('type') || '').toLowerCase();
+      // NSS（New SiteServer）校網：公告頁網址原樣保留（例如 /nss/s/main/p/staff1）
+      if (/\/nss\//i.test(p.pathname)) return `https://${p.host}${p.pathname}${p.search}`;
       if (/\/modules\/school\//i.test(p.pathname) && /op=school_content_create/i.test(p.search)) {
         if (!t || t === 'news') return `https://${p.host}${p.pathname}${p.search}`;
       } else if (/\/modules\/school\//i.test(p.pathname)) {
@@ -153,15 +156,17 @@
     const dept = norm ? getUrlDeptId(norm) : '';
     const fallback = autoCreateUrl || ED.defaultCreateUrl || '';
     if (cur && norm) {
-      h.textContent = dept
+      h.textContent = /\/nss\//i.test(norm)
+        ? `已指定 NSS 校網公告頁：${norm}（點下方「儲存並套用」生效，送校網將直接開啟此 NSS 公告頁）`
+        : dept
         ? `已指定處室校網：${shortSchoolUrl(cur)}（處室編號 ${dept}，點下方「儲存並套用」生效，送校網將直接開啟此處室新增公告頁）`
         : `已指定校網：${shortSchoolUrl(cur)}（點下方「儲存並套用」生效，送校網時會依您的處室開啟新增公告頁）`;
     } else if (cur && !norm) {
-      h.textContent = '請輸入桃園市學校的 *.tyc.edu.tw 網址（例如 https://www.ltes.tyc.edu.tw 或貴校處室公告頁網址），或先留空。';
+      h.textContent = '請輸入桃園市學校的 *.tyc.edu.tw 網址（例如 https://www.ltes.tyc.edu.tw、處室公告頁或 NSS 公告頁網址），或先留空。';
     } else if (fallback) {
       h.textContent = `目前留空，按「📤 送校網」會使用${autoCreateUrl ? '上次自動記住的校網' : '本版預設校網'}：${shortSchoolUrl(fallback)}`;
     } else {
-      h.textContent = '可貼上貴校首頁網址（如 https://www.ltes.tyc.edu.tw），或直接貼上貴校該處室的公告頁網址指定處室；若貴校不是桃園市 XOOPS 校網可留空，不影響簽辦、存檔與歸檔。';
+      h.textContent = '可貼上貴校首頁網址（如 https://www.ltes.tyc.edu.tw）、XOOPS 處室公告頁或 NSS 公告頁網址（含 /nss/）；非此兩系統亦可留空，不影響簽辦、存檔與歸檔。';
     }
   }
 
@@ -581,8 +586,8 @@
         if (!raw) return '';
         const norm = normalizeCreateUrl(raw);
         if (!norm) return raw;
-        // 只要貼的是新增公告頁，或帶有處室編號（department_id）的處室頁面，完整保留轉換後的處室新增公告網址，避免被砍回首頁
-        return (/op=school_content_create/i.test(raw) || !!getUrlDeptId(norm)) ? norm : shortSchoolUrl(raw);
+        // 只要貼的是 NSS 公告頁、XOOPS 新增公告頁，或帶有處室編號（department_id）的處室頁面，完整保留網址，避免被砍回首頁
+        return (/\/nss\//i.test(norm) || /op=school_content_create/i.test(raw) || !!getUrlDeptId(norm)) ? norm : shortSchoolUrl(raw);
       })(),
       appendFileType: !!cfg.appendFileType,
       includeDocNoInMain: !!cfg.includeDocNoInMain,
