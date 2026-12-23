@@ -24,21 +24,15 @@ git clone https://github.com/cagoooo/tw-school-gongwen-autofill.git
 cd tw-school-gongwen-autofill
 npm install
 
-# 跑通基本測試套件
-node test/edition-defaults.js
-node test/unit.js
-node test/peer-features.js
-node test/odis-signmenu-close.js extension/odis.js
-node test/odis-sign-late.js extension/odis.js
-node test/odis-note-approval.js extension/odis.js
-node test/setup-fix.js extension
-python test/county-pack.py
-node test/odis-batch-archive.js extension/odis.js
+# 一次跑完一般測試
+python test/run-all.py
 
-# 若有安裝 Python + Playwright，建議加跑真實 Chromium 驗證
-python test/load-in-chromium.py extension
-python test/ux-v48-chromium.py
+# 若有安裝 Python + Playwright，建議連真實 Chromium 一起驗證
+python test/run-all.py --all
 ```
+
+- 送出 PR 後，GitHub 會自動跑同一份測試，結果會顯示在 PR 下方。第一次貢獻要等維護者按核准才會開始跑。
+- 測試清單集中在 `test/run-all.py`；縣市專用的測試登記在 `tools/counties.json` 的 `tests`，會自動一起跑。
 
 ## 4. 加入其他縣市的版本
 
