@@ -154,18 +154,28 @@ function extractNewsCreateUrlFromHtml(html, baseUrl, officeName, preferredDeptId
     return `https://${p.host}${prefix}/modules/school/index.php?op=school_content_create&department_id=${chosen.d}&page_id=${chosen.p}&type=news`;
   } catch (e) { return ''; }
 }
-async function fetchHtmlQuick(url, timeoutMs = 6000) {
+async function fetchPageQuick(url, timeoutMs = 6000) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
     const resp = await fetch(url, { credentials: 'include', signal: ac.signal });
-    return resp.ok ? await resp.text() : '';
+    return resp.ok ? { html: await resp.text(), url: resp.url || url } : { html: '', url };
   } catch (e) {
-    return '';
+    return { html: '', url };
   } finally {
     clearTimeout(timer);
   }
 }
+async function fetchHtmlQuick(url, timeoutMs) {
+  return (await fetchPageQuick(url, timeoutMs)).html;
+}
+// NSS（New SiteServer）學校的首頁會自動轉到 /nss/…，頁面也會載入 /nss/core；只看自己的程式檔，連到友校 NSS 的連結不算
+function isNssSite(page) {
+  try { if (/\/nss(?:\/|$)/i.test(new URL(page.url).pathname)) return true; } catch (e) { /* ignore */ }
+  return /<script\b[^>]*\bsrc=["']\/nss\/core\b/i.test(page.html);
+}
+const NSS_PAGE_NEEDED = '貴校是 NSS 校網，只貼首頁到不了公告頁。請打開貴校的處室公告頁（看得到「新增公告」的那一頁），把網址列整串複製（像 https://貴校網址/nss/s/main/p/staff1），貼到「貴校校網網址」並儲存';
+// 回傳空字串＝貴校是 NSS 校網但只給了首頁，查不到公告頁，要請老師改貼
 async function ensureFullNewsCreateUrl(targetUrl, officeName) {
   if (!targetUrl || hasFullNewsParams(targetUrl)) return targetUrl;
   try {
@@ -194,7 +204,13 @@ async function ensureFullNewsCreateUrl(targetUrl, officeName) {
     }
 
     // 2. 只有學校首頁：先查首頁 HTML
-    const homeHtml = await fetchHtmlQuick(`${baseRoot}/`);
+    const home = await fetchPageQuick(`${baseRoot}/`);
+    // NSS 校網沒有 XOOPS 的 /modules/school/，硬開會是 404：用同校記住的公告頁，沒有就請老師改貼
+    if (isNssSite(home)) {
+      const auto = normalizeCreateUrl((await chrome.storage.local.get('createUrl')).createUrl);
+      return /\/nss\//i.test(auto) && sameSchoolHost(auto, targetUrl) ? auto : '';
+    }
+    const homeHtml = home.html;
     // 若首頁選單有找到對應處室的 department_id，但首頁本身沒有該處室的 type=news&page_id，就再進該處室頁抓真正的 page_id
     const matchedDept = officeName ? findOfficeDeptIdFromHtml(homeHtml, officeName) : '';
     if (matchedDept) {
@@ -340,9 +356,14 @@ async function handleHandoff(msg) {
     if (!targetUrl) {
       await chrome.storage.local.set({ needCreateUrlHint: Date.now() }).catch(() => {});
       chrome.runtime.openOptionsPage();
-      throw new Error('尚未設定貴校校網網址：已開啟「⚙ 我的設定」並定位到校網網址欄位，請貼上貴校首頁網址（如 https://www.smes.tyc.edu.tw）並存檔後再試');
+      throw new Error('尚未設定貴校校網網址：已開啟「⚙ 我的設定」並定位到校網網址欄位，請貼上貴校首頁網址（如 https://www.smes.tyc.edu.tw；NSS 校網請貼處室公告頁）並存檔後再試');
     }
     targetUrl = await ensureFullNewsCreateUrl(targetUrl, cfg.gwConfig && cfg.gwConfig.office);
+    if (!targetUrl) {
+      await chrome.storage.local.set({ needCreateUrlHint: Date.now() }).catch(() => {});
+      chrome.runtime.openOptionsPage();
+      throw new Error(NSS_PAGE_NEEDED + '，再回公文系統按一次「📤 送校網」');
+    }
   }
   let saved = 0;
   let folder = '';
@@ -507,6 +528,7 @@ async function openSchoolCreate(msg) {
   let url = normalizeCreateUrl(raw) || resolveCreateUrl(cfg, DEFAULT_CREATE_URL);
   if (!url) return { ok: false, error: '請先在上方輸入貴校首頁網址（例如 https://www.smes.tyc.edu.tw）' };
   url = await ensureFullNewsCreateUrl(url, office || (cfg.gwConfig && cfg.gwConfig.office));
+  if (!url) return { ok: false, needPage: true, error: NSS_PAGE_NEEDED };
   await chrome.tabs.create({ url });
   return { ok: true, url };
 }

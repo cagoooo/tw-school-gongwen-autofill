@@ -509,12 +509,13 @@
       const msg = isScannedFallback
         ? [`📷 這份 PDF 讀不到文字（可能是掃描圖檔），已改用「掃描檔模式」帶入公文與 ${attachments.filter((a) => !a.isMain).length} 個附件！請確認上方標題，並於校網補上簡短說明即可。`]
         : [`讀取完成：${attachments.filter((a) => !a.isMain).length} 個附件、${links.length} 個連結。`];
+      if (dis.warning) msg.push(dis.warning);
       if (missing.length) msg.push('⚠ 公文列了但沒選進來的附件：' + missing.map((m) => m.name || m.file).join('、'));
       const conv = attachments.filter((a) => a.convertedFrom);
       const convBad = attachments.filter((a) => a.convertError);
       if (conv.length) msg.push('📄 已轉成 PDF：' + conv.map((a) => a.convertedFrom).join('、'));
       if (convBad.length) msg.push('⚠ 沒轉成 PDF：' + convBad.map((a) => a.file.name).join('、') + '。' + convBad[0].convertError);
-      setStatus(msg.join('\n'), isScannedFallback || missing.length || convBad.length ? 'info' : 'ok');
+      setStatus(msg.join('\n'), isScannedFallback || missing.length || convBad.length || dis.warning ? 'info' : 'ok');
     } catch (err) {
       console.error('[公文自動填入]', err);
       setStatus('讀取失敗：' + (err && err.message ? err.message : err), 'err', { err });
