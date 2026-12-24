@@ -648,6 +648,52 @@ function probeConvertHost() {
   });
 }
 
+// 歸檔送出追蹤：公文系統有時會在按「確定」歸檔成功後直接關閉視窗或轉跳空白首頁，來不及回報 GW_ARCHIVE_DONE。
+// 由背景常駐紀錄「哪個分頁已按下核對過的歸檔確定」，若該分頁隨後關閉或離開，標記 closed 供批次清單搭配實況核對續送。
+function isEdmsSender(sender) {
+  return !!(sender && sender.tab && /^https:\/\/edms\.tycg\.gov\.tw\/DocEditorHome/i.test(sender.url || sender.tab.url || ''));
+}
+async function markArchiveSubmitting(msg, sender) {
+  if (!isEdmsSender(sender)) return { ok: false };
+  const docNo = String((msg && msg.docNo) || '').trim();
+  if (!docNo) return { ok: false };
+  await chrome.storage.local.set({
+    archiveSubmitted: { docNo, tabId: sender.tab.id, ts: Date.now(), closed: false, closedTs: 0 },
+  });
+  return { ok: true };
+}
+async function markArchiveEditorLeft(msg, sender) {
+  const docNo = String((msg && msg.docNo) || '').trim();
+  const tabId = sender && sender.tab && sender.tab.id;
+  const r = await chrome.storage.local.get('archiveSubmitted').catch(() => ({}));
+  const cur = r && r.archiveSubmitted;
+  if (!cur || cur.closed) return { ok: true };
+  if ((docNo && cur.docNo === docNo) || (tabId && cur.tabId === tabId)) {
+    await chrome.storage.local.set({ archiveSubmitted: { ...cur, closed: true, closedTs: Date.now() } });
+  }
+  return { ok: true };
+}
+async function clearArchiveSubmitted() {
+  await chrome.storage.local.remove('archiveSubmitted').catch(() => {});
+  return { ok: true };
+}
+async function markSubmittedTabClosed(tabId) {
+  if (!tabId) return;
+  const r = await chrome.storage.local.get('archiveSubmitted').catch(() => ({}));
+  const cur = r && r.archiveSubmitted;
+  if (cur && cur.tabId === tabId && !cur.closed) {
+    await chrome.storage.local.set({ archiveSubmitted: { ...cur, closed: true, closedTs: Date.now() } }).catch(() => {});
+  }
+}
+if (chrome.tabs && chrome.tabs.onRemoved) {
+  chrome.tabs.onRemoved.addListener((tabId) => { markSubmittedTabClosed(tabId); });
+}
+if (chrome.tabs && chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo && changeInfo.url) markSubmittedTabClosed(tabId);
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const job = msg && msg.type === 'GW_OPEN_OPTIONS' ? openOptions(msg.fix)
     : msg && msg.type === 'GW_HANDOFF' ? handleHandoff(msg)
@@ -659,6 +705,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       : msg && msg.type === 'GW_TRUSTED_CLICK' ? trustedClick(msg, sender)
         : msg && msg.type === 'GW_CONVERT' ? convertOffice(msg)
           : msg && msg.type === 'GW_CLOSE_EDITOR' ? closeEditor(sender)
+            : msg && msg.type === 'GW_ARCHIVE_SUBMITTING' ? markArchiveSubmitting(msg, sender)
+              : msg && msg.type === 'GW_ARCHIVE_EDITOR_LEFT' ? markArchiveEditorLeft(msg, sender)
+                : msg && msg.type === 'GW_ARCHIVE_CLEAR_SUBMITTED' ? clearArchiveSubmitted()
             : msg && msg.type === 'GW_CHECK_UPDATE' ? checkStoreUpdate()
               : msg && msg.type === 'GW_APPLY_UPDATE' ? applyStoreUpdate()
                 : msg && msg.type === 'GW_OPEN_SCHOOL_CREATE' ? openSchoolCreate(msg)
