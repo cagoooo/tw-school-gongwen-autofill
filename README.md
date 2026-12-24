@@ -44,7 +44,7 @@
 ### 1. 主辦公文一鍵簽辦・受會／會核快速會辦（組長＋六處室主任全支援）
 - **一鍵角色範例**：內建 **5 位組長**（資訊、教學、生教、事務、輔導）與 **6 位處室主任**（教務、學務、總務、輔導、人事、會計）去識別化設定範例，也可匯出／匯入 `.json` 設定檔讓校內同事一鍵套用。
 - **純本機關鍵字推薦範本**：依公文主旨關鍵字自動標出最可能用到的擬辦範本。
-- **公文編輯器自動填入**：自動新增便簽、設定檔號與案次號（遇 `306 分類號未立案` 自動互試 `01 ↔ 1` 並提示一鍵存入設定）、選決行層級、寫入擬辦與活動 `{活動}` `{時間}` 變數、設定平行會辦。
+- **公文編輯器自動填入**：自動新增便簽、設定檔號與案次號（遇 `306 分類號未立案` 立即停下，不重複存檔，並提示可能的案次號 `01`／`1` 寫法與一鍵存入設定）、選決行層級、寫入擬辦與活動 `{活動}` `{時間}` 變數、設定平行會辦。
 - **處室主任流程支援**：受會／會核分頁提供紫色 `✍ 會辦` 快速意見選單；`核稿` 預設支援自動傳送、`決行` 採選配開關（預設關閉）、`退回` 永遠禁止自動送出。
 
 ### 2. 決行存查一鍵歸檔 ＋ 批次歸檔核對
@@ -147,28 +147,17 @@ git clone https://github.com/cagoooo/tw-school-gongwen-autofill.git
 
 ## 🛠️ 本地開發與自動化測試
 
-前置需求：Node.js 18+、Python 3.10+（選用 Playwright 跑真實 Chromium 驗證）。
+前置需求：Node.js 24（或 20.19+、22.13+）、Python 3.10+（選用 Playwright 跑真實 Chromium 驗證）。
 
 ```bash
 # 安裝開發與測試相依套件
 npm install
 
-# 1. 單元測試（公文 PDF 解析規則、WCAG 無障礙檢查、附件命名）
-node test/unit.js
+# 1. 一般測試一次跑完（公文解析、無障礙檢查、簽辦、批次歸檔、NSS 校網、設定頁）
+python test/run-all.py
 
-# 2. 進階功能測試（附件首頁標題辨識、轉寄過濾、日曆解析、主任流程）
-node test/peer-features.js
-
-# 3. 通用版預設值與去識別化驗證
-node test/edition-defaults.js
-
-# 4. 公文清單按鈕與簽辦選單回歸測試
-node test/odis-signmenu-close.js extension/odis.js
-node test/odis-sign-late.js extension/odis.js
-
-# 5. 真實 Chromium 載入擴充功能與完整 UI/UX 測試（需安裝 playwright）
-python test/load-in-chromium.py extension
-python test/ux-v48-chromium.py
+# 2. 連真實 Chromium 一起驗證（需安裝 playwright）
+python test/run-all.py --all
 ```
 
 ### 用自己學校的公文 PDF 測試解析結果（不會進版控）
