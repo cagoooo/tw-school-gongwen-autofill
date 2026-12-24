@@ -88,18 +88,34 @@ def main():
 
                 to_input.fill("a@smes.tyc.edu.tw，b@smes.tyc.edu.tw")
                 to_input.blur()
+                # Verify saveFolderFormat selector defaults to docno_title, persists across reload, and exports cleanly
+                assert page.input_value("#save-folder-format") == "docno_title", page.input_value("#save-folder-format")
+                page.select_option("#save-folder-format", "date_subject")
                 page.click("#save")
                 page.wait_for_function("() => (document.querySelector('#msg')?.textContent || '').includes('已儲存')", timeout=3000)
                 assert "已儲存" in (page.text_content("#msg") or "")
 
-                # Verify export checkbox default unchecked & clean export strips emailGroups
+                # Verify export checkbox default unchecked & clean export strips emailGroups while keeping saveFolderFormat
                 assert not page.is_checked("#export-with-groups"), "export-with-groups should default unchecked"
                 with page.expect_download() as dl_info:
                     page.click("#export")
                 dl_path = dl_info.value.path()
                 exported = json.loads(pathlib.Path(dl_path).read_text(encoding="utf-8"))
                 assert "emailGroups" not in exported, f"exported should strip emailGroups: {exported.keys()}"
-                print("通過：匯出設定檔預設自動去除轉寄群組信箱")
+                assert exported.get("saveFolderFormat") == "date_subject", exported
+                # Verify persistence across page reload and Service Worker folder builder
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => document.querySelector('#save-folder-format')?.value === 'date_subject'", timeout=3000)
+                sw_folder = sw.evaluate("""async () => {
+                  const cfg = (await chrome.storage.local.get('gwConfig')).gwConfig || {};
+                  return self.GongwenParser.buildSaveFolder(
+                    { date: '中華民國115年9月15日', subject: '為編製本局115年9月會計月報需要，請查照。' },
+                    { docNo: '1150000457', date: '115/09/16', subject: '為編製本局115年9月會計月報需要，請查照。' },
+                    { saveFolderFormat: cfg.saveFolderFormat }
+                  ).path;
+                }""")
+                assert sw_folder == "公文/115年09月/1150915_為編製本局115年9月會計月報需要，請查照", sw_folder
+                print("通過：匯出設定檔預設自動去除轉寄群組信箱，且「存檔資料夾命名格式」可儲存、重整保留並於背景套用")
 
                 # Director presets check (6 directors + hr_dir has no self co-unit + allowDecisionSend toggle)
                 dir_count = page.locator("[data-director-preset]").count()

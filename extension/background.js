@@ -241,8 +241,9 @@ async function dbDo(mode, fn) {
   });
 }
 
-// 民國年月資料夾：「115/11/05」→「115年11月」
+// 民國年月資料夾：「115/11/05」或「中華民國115年11月5日」→「115年11月」
 function rocMonth(dateText) {
+  if (self.GongwenParser && self.GongwenParser.rocMonthFolder) return self.GongwenParser.rocMonthFolder(dateText);
   const m = String(dateText || '').match(/(\d{2,3})\/(\d{1,2})/);
   if (m) return `${m[1]}年${m[2].padStart(2, '0')}月`;
   const d = new Date();
@@ -305,12 +306,17 @@ function uniqueNames(names) {
 }
 
 async function saveCopies(meta, files, nameOpts = {}) {
-  const parsed = await chineseNames(files, nameOpts);
+  const parsed = await chineseNames(files, { ...nameOpts, fallbackDate: meta && meta.date });
   const names = uniqueNames(parsed.names.map((n) => clean(n, 120)));
-  // 資料夾名稱優先用公文 PDF 讀到的主旨與發文機關（清單欄位各頁不同，不一定準）
-  let title = '';
-  try { if (parsed.g) title = self.GongwenParser.buildTitle(parsed.g); } catch (e) { /* ignore */ }
-  const folder = ['公文', rocMonth(meta.date), clean([meta.docNo, clean(title || shortTitle(meta), 40)].filter(Boolean).join('_'), 70) || '未命名公文'].join('/');
+  // 資料夾名稱優先用公文 PDF 讀到的發文日期、主旨與發文機關（清單欄位各頁不同，不一定準）
+  let folder = '';
+  if (self.GongwenParser && self.GongwenParser.buildSaveFolder) {
+    folder = self.GongwenParser.buildSaveFolder(parsed.g, meta, nameOpts).path;
+  } else {
+    let title = '';
+    try { if (parsed.g) title = self.GongwenParser.buildTitle(parsed.g); } catch (e) { /* ignore */ }
+    folder = ['公文', rocMonth(meta.date), clean([meta.docNo, clean(title || shortTitle(meta), 40)].filter(Boolean).join('_'), 70) || '未命名公文'].join('/');
+  }
   let n = 0;
   for (const [i, f] of files.entries()) {
     await chrome.downloads.download({
@@ -343,6 +349,7 @@ async function handleHandoff(msg) {
   const nameOpts = {
     appendFileType: !!(cfg.gwConfig && cfg.gwConfig.appendFileType),
     includeDocNoInMain: !!(cfg.gwConfig && cfg.gwConfig.includeDocNoInMain),
+    saveFolderFormat: (cfg.gwConfig && cfg.gwConfig.saveFolderFormat) || 'docno_title',
   };
   if (action === 'save' || (action === 'post' && cfg.saveCopy !== false)) {
     ({ saved, folder } = await saveCopies(meta, files, nameOpts));
@@ -523,6 +530,7 @@ async function prepareEmail(msg) {
   const nameOpts = {
     appendFileType: !!(cfg && cfg.gwConfig && cfg.gwConfig.appendFileType),
     includeDocNoInMain: !!(cfg && cfg.gwConfig && cfg.gwConfig.includeDocNoInMain),
+    fallbackDate: meta && meta.date,
   };
   const kept = [];
   const skipped = [];

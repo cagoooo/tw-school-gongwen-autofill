@@ -698,6 +698,7 @@
         createUrl: (prev && prev.createUrl) || '',
         appendFileType: !!(prev && prev.appendFileType),
         includeDocNoInMain: !!(prev && prev.includeDocNoInMain),
+        saveFolderFormat: (prev && prev.saveFolderFormat) || 'docno_title',
         uiButtons: prev && prev.uiButtons ? prev.uiButtons : undefined,
         emailGroups: prev && Array.isArray(prev.emailGroups) ? prev.emailGroups : undefined,
         allowDecisionSend: !!(prev && prev.allowDecisionSend),

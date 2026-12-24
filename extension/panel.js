@@ -404,6 +404,7 @@
       const nameOpts = {
         appendFileType: !!(cfg.gwConfig && cfg.gwConfig.appendFileType),
         includeDocNoInMain: !!(cfg.gwConfig && cfg.gwConfig.includeDocNoInMain),
+        fallbackDate: handoffMeta && handoffMeta.date,
       };
       const links = g.links.map((l) => ({ url: l.url, label: l.label || '', include: true }));
       const attachments = [];

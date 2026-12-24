@@ -84,9 +84,14 @@
     if (!Array.isArray(arr)) return [];
     return arr.map((g) => ({ name: String((g && g.name) || ''), to: String((g && g.to) || '') })).slice(0, 10);
   }
+  const SAVE_FOLDER_FORMATS = ['docno_title', 'date_title', 'date_subject', 'date_docno_title'];
+  function normSaveFolderFormat(v) {
+    return SAVE_FOLDER_FORMATS.includes(v) ? v : 'docno_title';
+  }
   const blank = () => ({
     version: 1, office: DEF.office || '', title: DEF.title || '', createUrl: DEF.createUrl || '',
     appendFileType: !!DEF.appendFileType, includeDocNoInMain: !!DEF.includeDocNoInMain,
+    saveFolderFormat: normSaveFolderFormat(DEF.saveFolderFormat),
     allowDecisionSend: !!DEF.allowDecisionSend,
     uiButtons: normUiBtns(DEF.uiButtons),
     emailGroups: rawEmailGroups(DEF.emailGroups),
@@ -438,6 +443,7 @@
     if ($('#create-url')) $('#create-url').value = cfg.createUrl || '';
     if ($('#append-file-type')) $('#append-file-type').checked = !!cfg.appendFileType;
     if ($('#include-docno-main')) $('#include-docno-main').checked = !!cfg.includeDocNoInMain;
+    if ($('#save-folder-format')) $('#save-folder-format').value = normSaveFolderFormat(cfg.saveFolderFormat);
     if ($('#allow-decision-send')) $('#allow-decision-send').checked = !!cfg.allowDecisionSend;
     const btns = normUiBtns(cfg.uiButtons);
     for (const k of Object.keys(DEF_UI_BTNS)) {
@@ -548,6 +554,7 @@
             cfg = {
               version: 1, office: next.office || '', title: next.title || '', createUrl: next.createUrl || '',
               appendFileType: !!next.appendFileType, includeDocNoInMain: !!next.includeDocNoInMain,
+              saveFolderFormat: normSaveFolderFormat(next.saveFolderFormat),
               allowDecisionSend: !!next.allowDecisionSend,
               uiButtons: normUiBtns(next.uiButtons),
               emailGroups: rawEmailGroups(next.emailGroups),
@@ -591,6 +598,7 @@
       })(),
       appendFileType: !!cfg.appendFileType,
       includeDocNoInMain: !!cfg.includeDocNoInMain,
+      saveFolderFormat: normSaveFolderFormat(cfg.saveFolderFormat),
       allowDecisionSend: !!cfg.allowDecisionSend,
       uiButtons: normUiBtns(cfg.uiButtons),
       emailGroups: normEmailGroups(cfg.emailGroups),
@@ -704,6 +712,7 @@
         cfg = {
           version: 1, office: String(v.office || ''), title: String(v.title || ''), createUrl: String(v.createUrl || ''),
           appendFileType: !!v.appendFileType, includeDocNoInMain: !!v.includeDocNoInMain,
+          saveFolderFormat: normSaveFolderFormat(v.saveFolderFormat),
           allowDecisionSend: !!v.allowDecisionSend,
           uiButtons: normUiBtns(v.uiButtons),
           emailGroups: rawEmailGroups(v.emailGroups),
@@ -1107,6 +1116,7 @@
   if ($('#create-url')) $('#create-url').addEventListener('input', (e) => { cfg.createUrl = e.target.value; e.target.classList.remove('bad'); refreshCreateUrlHint(); touch(); });
   if ($('#append-file-type')) $('#append-file-type').addEventListener('change', (e) => { cfg.appendFileType = e.target.checked; touch(); });
   if ($('#include-docno-main')) $('#include-docno-main').addEventListener('change', (e) => { cfg.includeDocNoInMain = e.target.checked; touch(); });
+  if ($('#save-folder-format')) $('#save-folder-format').addEventListener('change', (e) => { cfg.saveFolderFormat = normSaveFolderFormat(e.target.value); touch(); });
   if ($('#allow-decision-send')) $('#allow-decision-send').addEventListener('change', (e) => { cfg.allowDecisionSend = e.target.checked; touch(); });
   for (const k of Object.keys(DEF_UI_BTNS)) {
     const elChk = $('#btn-show-' + k);
@@ -1329,6 +1339,7 @@
     cfg = saved ? {
       version: 1, office: saved.office || '', title: saved.title || '', createUrl: saved.createUrl || '',
       appendFileType: !!saved.appendFileType, includeDocNoInMain: !!saved.includeDocNoInMain,
+      saveFolderFormat: normSaveFolderFormat(saved.saveFolderFormat),
       allowDecisionSend: !!saved.allowDecisionSend,
       uiButtons: normUiBtns(saved.uiButtons),
       emailGroups: rawEmailGroups(saved.emailGroups),

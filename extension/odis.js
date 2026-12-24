@@ -208,7 +208,7 @@
     save.type = 'button';
     save.className = 'gw-btn save';
     save.textContent = '📥 存檔';
-    save.title = '把本文與附件存到「下載／公文」資料夾，依年月與文號整理';
+    save.title = '把本文與附件存到「下載／公文」資料夾（可在「我的設定」自選發文日期或文號在前）';
     const emailBtn = doc.createElement('button');
     emailBtn.type = 'button';
     emailBtn.className = 'gw-btn email';
@@ -583,7 +583,7 @@
     bar.id = 'gw-odis-updated';
     bar.className = 'gw-odis-updated';
     bar.setAttribute('role', 'status');
-    bar.innerHTML = `<div>🎉 <b>「公文自動填入小幫手」已成功更新至最新版 v${ver}！</b><br><span style="font-size:12.5px">近期亮點：窄螢幕「▤ 精簡模式」、決行「🗄 批次歸檔核對」、純本機「✉ 轉寄 Email」（含常用群組＆複製無障礙 HTML）、本月省時小統計。</span></div>
+    bar.innerHTML = `<div>🎉 <b>「公文自動填入小幫手」已成功更新至最新版 v${ver}！</b><br><span style="font-size:12.5px">近期亮點：存檔資料夾可自選「發文日期在前／完整主旨」、窄螢幕「▤ 精簡模式」、決行「🗄 批次歸檔核對」、純本機「✉ 轉寄 Email」、本月省時小統計。</span></div>
       <button type="button" aria-label="關閉更新通知">知道了 ✕</button>`;
     for (const ev of ['mousedown', 'mouseup', 'dblclick']) bar.addEventListener(ev, (e) => e.stopPropagation());
     bar.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); bar.remove(); });
