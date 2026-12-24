@@ -84,6 +84,24 @@
     if (!Array.isArray(arr)) return [];
     return arr.map((g) => ({ name: String((g && g.name) || ''), to: String((g && g.to) || '') })).slice(0, 10);
   }
+  // 「我的會辦／核稿意見」：null 代表從沒設定過（紫色選單維持原樣，存別的設定也不會寫進去）
+  const RV_GROUPS = [
+    { key: 'co', name: '會辦意見', eg: '知悉', egText: '知悉，配合辦理' },
+    { key: 'check', name: '核稿意見', eg: '如擬', egText: '如擬' },
+  ];
+  function rawReview(r) {
+    if (!r || typeof r !== 'object') return null;
+    const list = (a) => (Array.isArray(a) ? a : []).map((t) => ({
+      label: String(t && t.label || ''), text: String(t && t.text || ''), level: LEVELS.includes(t && t.level) ? t.level : '第二層決行',
+    }));
+    return { on: r.on === true, co: list(r.co), check: list(r.check) };
+  }
+  function cleanReview(r) {
+    const v = rawReview(r);
+    if (!v) return null;
+    for (const g of RV_GROUPS) v[g.key] = v[g.key].map((t) => ({ ...t, label: t.label.trim(), text: t.text.replace(/\s+$/, '') })).filter((t) => t.label || t.text);
+    return v;
+  }
   const SAVE_FOLDER_FORMATS = ['docno_title', 'date_title', 'date_subject', 'date_docno_title'];
   function normSaveFolderFormat(v) {
     return SAVE_FOLDER_FORMATS.includes(v) ? v : 'docno_title';
@@ -97,6 +115,7 @@
     emailGroups: rawEmailGroups(DEF.emailGroups),
     classes: (DEF.classes && DEF.classes.length ? DEF.classes : [{ cls: '', name: '', caseNo: '01' }]).map((c) => ({ ...c })),
     templates: (DEF.templates || SUGGESTED).map((t) => normTpl(t)),
+    reviewTemplates: null,
   });
   function shortSchoolUrl(u) {
     const raw = String(u || '').trim();
@@ -354,6 +373,40 @@
     });
   }
 
+  function renderReview() {
+    const rv = cfg.reviewTemplates;
+    const on = !!(rv && rv.on);
+    $('#review-on').checked = on;
+    $('#rv-body').hidden = !on;
+    $('#rv-off-hint').hidden = on;
+    for (const g of RV_GROUPS) {
+      const box = $('#rv-' + g.key);
+      box.textContent = '';
+      const list = (rv && rv[g.key]) || [];
+      if (!list.length) box.append(el('p', { class: 'hint', text: `還沒有${g.name}，按下面的「＋」新增，例如「${g.eg}」` }));
+      list.forEach((t, i) => {
+        const who = `${g.name} ${i + 1}`;
+        const move = (d) => { [list[i], list[i + d]] = [list[i + d], list[i]]; renderReview(); touch(); box.children[i + d].querySelector('input').focus(); };
+        const label = el('input', { type: 'text', value: t.label, placeholder: `例如：${g.eg}`, oninput: (e) => { t.label = e.target.value; e.target.classList.remove('bad'); touch(); } });
+        const text = el('textarea', { rows: '2', placeholder: `例如：${g.egText}`, oninput: (e) => { t.text = e.target.value; e.target.classList.remove('bad'); touch(); } });
+        text.value = t.text;
+        const level = el('select', { onchange: (e) => { t.level = e.target.value; touch(); } }, LEVELS.map((v) => el('option', { value: v, text: v, selected: v === t.level })));
+        box.append(el('div', { class: 'tpl rv-row' }, [
+          el('div', { class: 'tpl-h' }, [
+            el('b', { text: who }),
+            el('div', { class: 'row-act' }, [
+              el('button', { type: 'button', class: 'btn sm', text: '↑ 上移', 'aria-label': `${who} 上移`, disabled: i === 0, onclick: () => move(-1) }),
+              el('button', { type: 'button', class: 'btn sm', text: '↓ 下移', 'aria-label': `${who} 下移`, disabled: i === list.length - 1, onclick: () => move(1) }),
+              el('button', { type: 'button', class: 'btn sm danger', text: '刪除', 'aria-label': `${who} 刪除`, onclick: () => { list.splice(i, 1); renderReview(); touch(); } }),
+            ]),
+          ]),
+          el('div', { class: 'grid-lv' }, [field('按鈕名稱', label), field('決行層級', level)]),
+          field('填入內容', text),
+        ]));
+      });
+    }
+  }
+
   const PLACEHOLDER_CO_RE = /^(曾主任|人事主任（請改姓名）)$/;
   function findPlaceholderCo() {
     for (const t of (cfg && cfg.templates) || []) {
@@ -459,6 +512,7 @@
     refreshCreateUrlHint();
     renderClasses();
     renderTemplates();
+    renderReview();
     renderEmailGroups();
     refreshSide();
   }
@@ -566,6 +620,7 @@
               emailGroups: rawEmailGroups(next.emailGroups),
               classes: (next.classes || []).map((c) => ({ ...c })),
               templates: (next.templates || []).map((t) => normTpl(t)),
+              reviewTemplates: rawReview(next.reviewTemplates),
             };
             if (!cfg.classes.length) cfg.classes.push({ cls: '', name: '', caseNo: '01' });
             setBadge(true);
@@ -617,6 +672,7 @@
           coUnit: first.unit, coUnitParent: first.parent, coUnits,
         };
       }).filter((t) => t.label || t.text),
+      ...(cfg.reviewTemplates ? { reviewTemplates: cleanReview(cfg.reviewTemplates) } : {}),
       updatedAt: new Date().toISOString(),
     };
   }
@@ -642,6 +698,22 @@
     }
     const dup = v.templates.map((t) => t.label).find((l, i, a) => a.indexOf(l) !== i);
     if (dup) return `有兩個範本都叫「${dup}」，請改成不同名稱`;
+    if (v.reviewTemplates && v.reviewTemplates.on) {
+      if (!v.reviewTemplates.co.length && !v.reviewTemplates.check.length) return bad('#rv-add-co', '會辦／核稿意見至少要留一個，不想用這一區的話把上面的勾取消就好');
+      for (const g of RV_GROUPS) {
+        const rows = document.querySelectorAll(`#rv-${g.key} .rv-row`);
+        const seen = new Set();
+        for (let i = 0; i < rows.length; i++) {
+          const t = cfg.reviewTemplates[g.key][i];
+          const name = t.label.trim();
+          if (!name && !t.text.trim()) continue; // 整列空白，存檔時會略過
+          if (!name) return bad(rows[i].querySelector('input'), `${g.name} ${i + 1} 還沒有按鈕名稱`);
+          if (!t.text.trim()) return bad(rows[i].querySelector('textarea'), `${g.name}「${name}」還沒有填入內容`);
+          if (seen.has(name)) return bad(rows[i].querySelector('input'), `${g.name}有兩個都叫「${name}」，請改成不同名稱`);
+          seen.add(name);
+        }
+      }
+    }
     const emRows = document.querySelectorAll('#emgrp-list .emgrp-row');
     for (let i = 0; i < (v.emailGroups || []).length; i++) {
       const grp = v.emailGroups[i];
@@ -676,7 +748,9 @@
       dirty = false;
       setBadge(true);
       if ($('#go-odis-after-save')) $('#go-odis-after-save').hidden = false;
-      const done = `✓ 已儲存並套用：${v.templates.length} 個範本、${v.classes.length} 個檔號。公文系統下次按「✍ 簽辦」就是新的設定。`;
+      const rv = v.reviewTemplates;
+      const rvDone = rv && rv.on ? `、${rv.co.length + rv.check.length} 個會辦／核稿意見` : '';
+      const done = `✓ 已儲存並套用：${v.templates.length} 個範本、${v.classes.length} 個檔號${rvDone}。公文系統下次按「✍ 簽辦」就是新的設定。`;
       if (!fixing) setMsg(done, 'ok');
       else if (stillWrong(v)) {
         setMsg(`⚠ 已儲存，但紅框那一格還沒改到`, 'err');
@@ -724,6 +798,7 @@
           emailGroups: rawEmailGroups(v.emailGroups),
           classes: v.classes.map((c) => ({ cls: String(c.cls || ''), name: String(c.name || ''), caseNo: String(c.caseNo || '01') })),
           templates: v.templates.map((t) => normTpl(t)),
+          reviewTemplates: rawReview(v.reviewTemplates),
         };
         if (!cfg.classes.length) cfg.classes.push({ cls: '', name: '', caseNo: '01' });
         renderAll();
@@ -769,8 +844,8 @@
   const TOUR_DONE_KEY = 'gwTourDone';
   const TOUR_STEPS = [
     { sel: '#sec-me', block: 'center', title: '1. 填寫處室、職稱與貴校網址', desc: '先選自己的處室與職稱（校網公告會自動選你當發布者），也能勾選公文清單要顯示哪些按鈕。桃園市 XOOPS 校網貼學校首頁網址（如 https://www.ltes.tyc.edu.tw）就好；NSS 校網（網址裡有 /nss/）請貼處室公告頁的整串網址！' },
-    { sel: '#sec-cls', block: 'center', title: '2. 設定我的檔號與案次號（01 或 1）', desc: '填入自己處室常用的檔號（分類號）、名稱與案次號（桃園各校可能是 01 或單數字 1，遇 306 未立案會自動互試）。也可在公文系統「檔號設定」直接點選「存進我的設定」；排第一個就是預設檔號。' },
-    { sel: '#sec-tpl', block: 'start', title: '3. 客製我的擬辦範本與會辦對象', desc: '已內建常用範本可直接修改，公文清單與編輯頁會用純本機關鍵字幫你高亮推薦！有用到「出差研習」會辦時，記得把範例會辦對象改成貴校實際姓名。' },
+    { sel: '#sec-cls', block: 'center', title: '2. 設定我的檔號與案次號（01 或 1）', desc: '填入自己處室常用的檔號（分類號）、名稱與案次號（桃園各校可能是 01 或單數字 1，遇 306 未立案會停下來提醒您改，不會重複存檔）。也可在公文系統「檔號設定」直接點選「存進我的設定」；排第一個就是預設檔號。' },
+    { sel: '#sec-tpl', block: 'start', title: '3. 客製我的擬辦範本與會辦對象', desc: '已內建常用範本可直接修改，公文清單與編輯頁會用純本機關鍵字幫你高亮推薦！有用到「出差研習」會辦時，記得把範例會辦對象改成貴校實際姓名。處室主任可以在下一區設定紫色「✍ 會辦」選單的意見。' },
     { sel: '#sec-io', block: 'center', title: '4. 組長／六處室主任一鍵範例與備份', desc: '已提供 5 位組長＋6 位處室主任一鍵範例，還能設定常用轉寄 Email 群組、匯出分享用設定檔（預設不含私人信箱名單）給同事匯入。' },
     { sel: '#savebar', block: 'end', title: '5. 按下「儲存並套用」就開工囉！', desc: '全部確認後按綠色「💾 儲存並套用」！之後隨時可點右上角「❓ 幫助」做一鍵環境檢查，或點「💬 使用回饋」到阿凱老師許願池回報與許願。' },
   ];
@@ -1288,6 +1363,22 @@
     last.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     last.querySelector('input').focus({ preventScroll: true });
   });
+  $('#review-on').addEventListener('change', (e) => {
+    // 第一次打開：帶出原本內建的四個會辦意見當起點，核稿組由老師自己加
+    if (!cfg.reviewTemplates) cfg.reviewTemplates = rawReview({ co: globalThis.GW_DEFAULT_REVIEW_TEMPLATES });
+    cfg.reviewTemplates.on = e.target.checked;
+    renderReview();
+    touch();
+  });
+  for (const g of RV_GROUPS) {
+    $('#rv-add-' + g.key).addEventListener('click', () => {
+      cfg.reviewTemplates[g.key].push({ label: '', text: '', level: '第二層決行' });
+      renderReview();
+      touch();
+      const rows = document.querySelectorAll(`#rv-${g.key} .rv-row`);
+      rows[rows.length - 1].querySelector('input').focus();
+    });
+  }
   $('#add-suggested').addEventListener('click', () => {
     const have = new Set(cfg.templates.map((t) => t.label.trim()));
     const add = SUGGESTED.filter((t) => !have.has(t.label));
@@ -1352,6 +1443,7 @@
       emailGroups: rawEmailGroups(saved.emailGroups),
       classes: (saved.classes || []).map((c) => ({ ...c })),
       templates: (saved.templates || []).map((t) => normTpl(t)),
+      reviewTemplates: rawReview(saved.reviewTemplates),
     } : blank();
     if (!cfg.classes.length) cfg.classes.push({ cls: '', name: '', caseNo: '01' });
     lastSavedOffice = cfg.office || '';

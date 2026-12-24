@@ -702,6 +702,7 @@
         uiButtons: prev && prev.uiButtons ? prev.uiButtons : undefined,
         emailGroups: prev && Array.isArray(prev.emailGroups) ? prev.emailGroups : undefined,
         allowDecisionSend: !!(prev && prev.allowDecisionSend),
+        reviewTemplates: (prev && prev.reviewTemplates) || undefined,
         classes: baseClasses,
         templates: (prev && Array.isArray(prev.templates) && prev.templates.length) ? prev.templates : defTpls,
         updatedAt: new Date().toISOString(),

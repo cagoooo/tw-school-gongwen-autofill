@@ -136,6 +136,7 @@
       .gw-sm-h { font-weight: bold; margin: 0 22px 6px 0; }
       .gw-sm-auto { display: block; font-size: 13px; margin: 0 0 6px; color: #8e1f14; font-weight: bold; }
       .gw-sm-cls { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; margin: 0 0 6px; }
+      .gw-sm-g { font-size: 13px; font-weight: bold; color: #5b21b6; margin: 8px 0 4px; padding-top: 6px; border-top: 1px dashed #c4b5fd; }
       .gw-sm-tpl { display: block; width: 100%; text-align: left; margin: 0 0 5px; padding: 5px 8px; border: 1px solid #e0c9a8; background: #fdf6ec;
         border-radius: 6px; cursor: pointer; font: inherit; color: #1c2a21; }
       .gw-sm-tpl:hover { background: #f6e6cf; }
@@ -1305,19 +1306,16 @@
   }
   const isMainTab = (doc) => isActiveTab(doc, /^主辦/);
   const isReviewTab = (doc) => isActiveTab(doc, /^(受會|會核)/);
-  const QUICK_REVIEW_TPLS = [
-    { label: '敬悉', text: '敬悉。', level: '第二層決行' },
-    { label: '本處室無意見', text: '本處室無意見，敬悉。', level: '第二層決行' },
-    { label: '配合辦理', text: '敬悉，配合辦理。', level: '第二層決行' },
-    { label: '同意會辦', text: '同意會辦。', level: '第二層決行' },
-  ];
 
   let signMenu = null;
   function closeSignMenu() { if (signMenu) { signMenu.remove(); signMenu = null; } }
   function openSignMenu(doc, anchor, tr, isReview = false) {
     closeSignMenu();
     const baseT = globalThis.GW_SIGN_TEMPLATES || [];
-    const T = isReview ? [...QUICK_REVIEW_TPLS, ...baseT] : baseT;
+    // 紫色「✍ 會辦」：設定過「我的會辦／核稿意見」就只顯示那一區，還沒設定的維持原本選單
+    const mine = isReview ? globalThis.GW_REVIEW_TEMPLATES : null;
+    const T = mine ? [...mine.co, ...mine.check] : isReview ? [...(globalThis.GW_DEFAULT_REVIEW_TEMPLATES || []), ...baseT] : baseT;
+    const groupHead = (i) => (mine && (i === 0 || T[i].kind !== T[i - 1].kind) ? `<div class="gw-sm-g">${T[i].kind === 'co' ? '會辦意見' : '核稿意見'}</div>` : '');
     const C = globalThis.GW_FILE_CLASSES || [];
     const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const meta = rowMeta(tr);
@@ -1334,8 +1332,8 @@
       ${ready ? `${rec ? `<div class="gw-rec-note">✨ 本機推薦「<b>${esc(rec.label)}</b>」（${esc(rec.reason)}）</div>` : ''}
       <label class="gw-sm-auto"><input type="checkbox" name="gw-auto" ${isReview ? '' : 'checked'}> 填好後自動傳送（陳核／會辦／核稿${globalThis.GW_ALLOW_DECISION_SEND ? '／決行' : ''}）</label>
       ${C.length ? `<div class="gw-sm-cls">${C.map((c, i) => `<label><input type="radio" name="gw-cls" value="${esc(c.cls)}" ${i === 0 ? 'checked' : ''}> ${esc(c.cls)} ${esc(c.name)}</label>`).join('')}</div>` : ''}
-      ${T.map((t, i) => `<button type="button" class="gw-sm-tpl${rec && rec.index === i ? ' rec' : ''}" data-i="${i}">${rec && rec.index === i ? '<span class="gw-rec-pill">推薦</span>' : ''}${esc(t.label)}<small>${esc(t.level)}${esc(coTag(t))}</small></button>`).join('')}
-      <button type="button" class="gw-sm-tpl gw-sm-setup"><small>⚙ 修改我的範本與檔號（遇 306 未立案點這裡改）${EXT_VER ? '・v' + EXT_VER : ''}</small></button>`
+      ${T.map((t, i) => `${groupHead(i)}<button type="button" class="gw-sm-tpl${rec && rec.index === i ? ' rec' : ''}" data-i="${i}">${rec && rec.index === i ? '<span class="gw-rec-pill">推薦</span>' : ''}${esc(t.label)}<small>${esc(t.level)}${esc(coTag(t))}</small></button>`).join('')}
+      <button type="button" class="gw-sm-tpl gw-sm-setup"><small>⚙ 修改${isReview ? '會辦／核稿意見' : '我的範本'}與檔號（遇 306 未立案點這裡改）${EXT_VER ? '・v' + EXT_VER : ''}</small></button>`
     : `<p class="gw-sm-auto">第一次使用，請先填寫自己的常用擬辦內容和檔號。</p>
       <button type="button" class="gw-sm-tpl gw-sm-setup">⚙ 填寫我的設定<small>只要填一次</small></button>`}
       <button type="button" class="gw-sm-x" aria-label="關閉">✕</button>`;
@@ -1367,7 +1365,7 @@
       if (!pencil) { b.textContent = '找不到這列的「公文製作」按鈕'; return; }
       const autoSend = !!(m.querySelector('input[name=gw-auto]') || {}).checked;
       try {
-        await chrome.storage.local.set({ signAutoSend: autoSend, pendingSign: { docNo, ts: Date.now(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND } });
+        await chrome.storage.local.set({ signAutoSend: autoSend, pendingSign: { docNo, ts: Date.now(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], reviewKind: t.kind || '', fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND } });
       } catch (err) {
         if (isCtxInvalid(err)) { showReloadCard(doc); closeSignMenu(); return; }
         b.textContent = '擴充功能已更新，請重新整理公文系統'; return;

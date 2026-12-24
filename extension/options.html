@@ -133,6 +133,15 @@ button { font: inherit; cursor: pointer; }
 .co-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 .co-row .btn { margin-bottom: 4px; }
 .co.off .co-rows, .co.off .co-act { display: none; }
+/* 會辦／核稿意見：用公文系統上那顆按鈕的紫色 */
+.card h2 .no.rv { background: #6d28d9; color: #fff; }
+.rv-body { display: grid; gap: 22px; }
+.rv-body[hidden] { display: none; }
+.rv-group { display: grid; gap: 12px; }
+.rv-group h3 { margin: 0; font-size: var(--fs-md); }
+.rv-group h3 small { font-weight: 400; color: var(--ink-2); font-size: var(--fs-xs); }
+.rv-row { border-left-color: #6d28d9; }
+.rv-row textarea { min-height: 0; }
 .tips { background: var(--blue-soft); border-radius: 12px; padding: 14px 18px; font-size: var(--fs-sm); }
 .tips ul, .tips ol { margin: 6px 0 0; padding-left: 1.35em; display: grid; gap: 4px; }
 .tips .row-act { margin-top: 10px; }
@@ -370,6 +379,28 @@ a.theme-btn { text-decoration: none; display: inline-flex; align-items: center; 
         <div class="row-act">
           <button class="btn" type="button" id="add-tpl">＋ 新增範本</button>
           <button class="btn ghost" type="button" id="add-suggested">加入建議範本</button>
+        </div>
+      </section>
+
+      <section class="card" id="sec-rv" aria-labelledby="h-rv">
+        <h2 id="h-rv"><span class="no rv" aria-hidden="true">✍</span>我的會辦／核稿意見（處室主任用，選填）</h2>
+        <p class="hint">受會公文列上紫色「✍ 會辦」選單裡的意見。跟上面的擬辦範本分開放，主任自己承辦的範本就不會混在一起。</p>
+        <label class="opt-chk">
+          <input type="checkbox" id="review-on">
+          <span><b>紫色「✍ 會辦」選單只顯示我在這一區設定的意見</b><small>打勾後會先帶出原本的四個意見，可以改、可以刪、可以加。「填好後自動傳送」一樣預設不勾，讓您看過再送</small></span>
+        </label>
+        <p class="hint" id="rv-off-hint">目前沒有使用這一區，紫色選單維持原本的樣子：四個內建意見，加上您的擬辦範本。</p>
+        <div id="rv-body" class="rv-body" hidden>
+          <div class="rv-group" role="group" aria-labelledby="h-rv-co">
+            <h3 id="h-rv-co">會辦意見 <small>別的處室承辦，會辦到您這裡時用</small></h3>
+            <div class="tpl-list" id="rv-co"></div>
+            <div class="row-act"><button class="btn" type="button" id="rv-add-co">＋ 新增會辦意見</button></div>
+          </div>
+          <div class="rv-group" role="group" aria-labelledby="h-rv-check">
+            <h3 id="h-rv-check">核稿意見 <small>自己處室的公文，陳核到您這裡時用</small></h3>
+            <div class="tpl-list" id="rv-check"></div>
+            <div class="row-act"><button class="btn" type="button" id="rv-add-check">＋ 新增核稿意見</button></div>
+          </div>
         </div>
       </section>
 
