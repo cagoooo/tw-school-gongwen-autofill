@@ -38,7 +38,7 @@ const mine = {
   check: [{ label: '如擬', text: '如擬', level: '第一層決行' }, { label: '<b>請再補充</b>', text: '請再補充說明', level: '第二層決行' }],
 };
 
-// tab：目前選取的分頁（主辦／受會）
+// tab：目前選取的分頁（主辦／受會／會核）
 async function menu(cfg, tab) {
   const cls = (t) => (t === tab ? 'UltraWebTab1_2' : 'UltraWebTab1_0');
   const p = page('https://odis.tycg.gov.tw/USER/USER_LIST_WORK.aspx', `<table><tr><td class="${cls('主辦')}">主辦公文(1)</td><td class="${cls('受會')}">受會公文(1)</td><td class="${cls('決行')}">決行公文(0)</td><td class="${cls('會核')}">會核公文(1)</td></tr></table>
@@ -49,11 +49,13 @@ async function menu(cfg, tab) {
   p.W.GW_APPLY_CONFIG(cfg);
   p.W.eval(read('odis.js'));
   await sleep(200);
-  p.d.querySelector('.gw-btn.sign').click();
+  const btn = p.d.querySelector('.gw-btn.sign');
+  if (!btn) return { ...p, noButton: true, labels: [], groups: [], auto: null, pick: async () => null };
+  btn.click();
   const m = p.d.querySelector('.gw-signmenu');
   const name = (b) => [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
   return {
-    ...p, m,
+    ...p, m, purple: btn.classList.contains('review'),
     labels: [...m.querySelectorAll('.gw-sm-tpl[data-i]')].map(name),
     groups: [...m.querySelectorAll('.gw-sm-g')].map((g) => g.textContent.trim()),
     auto: m.querySelector('input[name=gw-auto]').checked,
@@ -70,19 +72,26 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const QUICK = ['敬悉', '本處室無意見', '配合辦理', '同意會辦'];
 
 async function main() {
-  {
-    const old = await menu(base, '受會');
-    check('受會：沒設定過新區 → 維持原本選單（四個內建意見＋擬辦範本）', same(old.labels, [...QUICK, '承辦用範本']) && !old.groups.length, JSON.stringify([old.labels, old.groups]));
-    const now = await menu({ ...base, reviewTemplates: mine }, '受會');
-    check('受會：設定過 → 只顯示這一區，不混進擬辦範本', same(now.labels, ['知悉', '如擬', '<b>請再補充</b>']), JSON.stringify(now.labels));
-    check('受會：會辦和核稿分兩組', same(now.groups, ['會辦意見', '核稿意見']), JSON.stringify(now.groups));
-    check('受會：自動傳送預設不勾（設定前後都一樣）', !old.auto && !now.auto);
+  for (const tab of ['受會', '會核']) {
+    const old = await menu(base, tab);
+    check(`${tab}：公文列上有紫色「✍ 會辦」按鈕`, !old.noButton && old.purple);
+    check(`${tab}：沒設定過新區 → 維持原本選單（四個內建意見＋擬辦範本）`, same(old.labels, [...QUICK, '承辦用範本']) && !old.groups.length, JSON.stringify([old.labels, old.groups]));
+    const now = await menu({ ...base, reviewTemplates: mine }, tab);
+    check(`${tab}：設定過 → 只顯示這一區，不混進擬辦範本`, same(now.labels, ['知悉', '如擬', '<b>請再補充</b>']), JSON.stringify(now.labels));
+    check(`${tab}：會辦和核稿分兩組`, same(now.groups, ['會辦意見', '核稿意見']), JSON.stringify(now.groups));
+    check(`${tab}：自動傳送預設不勾（設定前後都一樣）`, old.auto === false && now.auto === false);
   }
   {
     const r = await menu({ ...base, reviewTemplates: mine }, '主辦');
     check('主辦：✍ 簽辦選單不受影響，不會出現會辦／核稿意見', same(r.labels, ['承辦用範本']) && !r.groups.length, JSON.stringify(r.labels));
     const job = await r.pick('承辦用範本');
     check('主辦：簽辦工作不帶組別', !!job && !job.reviewKind, JSON.stringify(job));
+    check('主辦：自動傳送的選擇會記住', r.saved.signAutoSend === true, JSON.stringify(r.saved.signAutoSend));
+    const v = await menu({ ...base, reviewTemplates: mine }, '受會');
+    await v.pick('知悉');
+    check('用紫色選單不會改到主辦「自動傳送」記住的選擇', !!v.saved.pendingSign && !('signAutoSend' in v.saved), JSON.stringify(v.saved.signAutoSend));
+    const none = await menu(base, '決行');
+    check('決行：沒有簽辦也沒有會辦按鈕', none.noButton === true);
   }
   {
     const a = await (await menu({ ...base, reviewTemplates: mine }, '受會')).pick('知悉');

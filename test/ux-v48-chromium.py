@@ -16,7 +16,7 @@ VER = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))["version"]
 
 
 def main():
-    with tempfile.TemporaryDirectory() as profile:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         with sync_playwright() as p:
             ctx = p.chromium.launch_persistent_context(
                 profile,

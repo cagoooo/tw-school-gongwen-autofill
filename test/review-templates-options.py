@@ -3,6 +3,7 @@
 2. 啟用後帶出四個預設意見，會辦與核稿分兩組，可以改、刪、加、換順序，存檔與重新整理後都在
 3. 漏填與重複會擋下，匯出匯入都帶著，手機寬度不會左右溢出
 4. 存好的設定真的會用在公文系統的紫色選單
+5. 套用處室主任範例時，意見放進這一區，擬辦範本和老師自己改過的意見都不會被換掉
 
 用法：python test/review-templates-options.py
 """
@@ -30,7 +31,7 @@ LIST_PAGE = """<!doctype html><html><body>
 <td onclick="OpenPopMenuUser(event,'a','1150003333')">校慶活動相關事宜</td>
 <td><input type="button" onclick="window.opened=1;/*EDMS_Open_File('3')*/"></td></tr></table></body></html>"""
 
-with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
+with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     ctx = pw.chromium.launch_persistent_context(
         tmp, channel='chromium', headless=True,
         args=[f'--disable-extensions-except={EXT}', f'--load-extension={EXT}'],
@@ -50,7 +51,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
     def save(expect='已儲存'):
         page.evaluate("() => { document.querySelector('#msg').textContent = ''; }")
         page.click('#save')
-        page.wait_for_function("t => document.querySelector('#msg').textContent.includes(t)", arg=expect, timeout=4000)
+        page.wait_for_function("t => { const m = document.querySelector('#msg').textContent; return m && m.includes(t); }", arg=expect, timeout=4000)
         return page.text_content('#msg')
 
     # 1. 還沒設定
@@ -125,7 +126,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
     check('公文系統紫色選單：兩組標題、只有這五個意見', heads == ['會辦意見', '核稿意見'] and n == 5, (heads, n))
     check('公文系統紫色選單：自動傳送沒有打勾', not odis.is_checked('.gw-signmenu input[name=gw-auto]'))
 
-    # 5. 關掉就恢復原樣，但打好的字還留著
+    # 關掉就恢復原樣，但打好的字還留著
     page.uncheck('#review-on')
     save()
     rv = saved()['reviewTemplates']
@@ -134,6 +135,46 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
     odis.click('.gw-btn.sign.review')
     txt = odis.text_content('.gw-signmenu')
     check('關掉後公文系統的紫色選單馬上恢復原樣', '本處室無意見' in txt and '擬存參' in txt and '知悉' not in txt, txt)
+
+    # 5. 處室主任一鍵範例（先把設定頁拉回前面：背景分頁會被瀏覽器放慢，每按一下要等 2 秒）
+    odis.close()
+    page.bring_to_front()
+    page.evaluate("""async () => {
+      const c = (await chrome.storage.local.get('gwConfig')).gwConfig;
+      delete c.reviewTemplates;
+      c.templates = [{ label: '我自己的範本', text: '擬依說明辦理', level: '第二層決行' }];
+      await chrome.storage.local.set({ gwConfig: c });
+    }""")
+    page.reload()
+    page.wait_for_selector('#review-on')
+    page.wait_for_function("() => document.querySelectorAll('#tpl-list .tpl').length === 1")
+    preset = lambda k: page.click(f'[data-director-preset="{k}"]')
+    mine = lambda: page.eval_on_selector_all('#tpl-list .tpl', "e => e.map(x => x.querySelector('input').value)")
+    preset('acad_dir')
+    check('套用主任範例：擬辦範本沒有被換掉', mine() == ['我自己的範本'], mine())
+    check('套用主任範例：意見放進會辦、核稿兩組，自動啟用', page.is_checked('#review-on') and '本處無意見，敬悉' in labels('co') and '如擬' in labels('check') and '如擬' not in labels('co'), (labels('co'), labels('check')))
+    check('套用主任範例：處室職稱有帶入', page.input_value('#office') == '教務處' and page.input_value('#title') == '教務主任')
+    first = labels('co') + labels('check')
+    preset('stud_dir')
+    check('還沒改過就換另一位主任的範例 → 整組換過去，不會越疊越多', '依計畫辦理，請留意期程' in first and '依計畫辦理，請留意期程' not in labels('check') and page.input_value('#title') == '學務主任', labels('check'))
+    page.locator('#rv-co .rv-row').first.locator('input').fill('我改過的意見')
+    preset('gen_dir')
+    now = labels('co') + labels('check')
+    check('自己改過之後再套用 → 改過的留著，只補沒有的', '我改過的意見' in now and '同意動支，請依規定核銷' in now and labels('check').count('如擬') == 1, now)
+    bad = []
+    for k in ('acad_dir', 'stud_dir', 'gen_dir', 'coun_dir', 'hr_dir', 'acct_dir'):
+        page.click('#reload')
+        page.wait_for_function("() => document.querySelector('#msg').textContent.includes('已還原') && !document.querySelector('#review-on').checked")
+        preset(k)
+        if not labels('co') or not labels('check'):
+            bad.append((k, labels('co'), labels('check')))
+        preset(k)
+        msg = save('')
+        if '已儲存' not in msg:
+            bad.append((k, msg))
+        page.evaluate("async () => { const c = (await chrome.storage.local.get('gwConfig')).gwConfig; delete c.reviewTemplates; await chrome.storage.local.set({ gwConfig: c }); }")
+        page.wait_for_timeout(450)
+    check('六位主任的範例兩組都有內容，連按兩次也能正常存檔', not bad, bad)
     check('整個過程沒有程式錯誤', not errors, errors)
     ctx.close()
 

@@ -1305,7 +1305,8 @@
     return others.length ? !others.includes(target.className) : true;
   }
   const isMainTab = (doc) => isActiveTab(doc, /^主辦/);
-  const isReviewTab = (doc) => isActiveTab(doc, /^(受會|會核)/);
+  // 受會、會核要分開問：四個分頁都在畫面上，一起問只會查到前面的「受會」，會核就永遠不算（v1.9.49～v1.9.75 會核沒有紫色按鈕）
+  const isReviewTab = (doc) => isActiveTab(doc, /^受會/) || isActiveTab(doc, /^會核/);
 
   let signMenu = null;
   function closeSignMenu() { if (signMenu) { signMenu.remove(); signMenu = null; } }
@@ -1365,7 +1366,8 @@
       if (!pencil) { b.textContent = '找不到這列的「公文製作」按鈕'; return; }
       const autoSend = !!(m.querySelector('input[name=gw-auto]') || {}).checked;
       try {
-        await chrome.storage.local.set({ signAutoSend: autoSend, pendingSign: { docNo, ts: Date.now(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], reviewKind: t.kind || '', fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND } });
+        // 「自動傳送」的記憶只給主辦簽辦用；會辦一律預設不勾，不可以連帶把主辦的選擇改掉
+        await chrome.storage.local.set({ ...(isReview ? {} : { signAutoSend: autoSend }), pendingSign: { docNo, ts: Date.now(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], reviewKind: t.kind || '', fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND } });
       } catch (err) {
         if (isCtxInvalid(err)) { showReloadCard(doc); closeSignMenu(); return; }
         b.textContent = '擴充功能已更新，請重新整理公文系統'; return;
@@ -1390,7 +1392,13 @@
   }
 
   function addSignButton(doc, wrap, tr, isReview = false) {
-    if (wrap.querySelector('.gw-btn.sign') || !tr.querySelector(SEL_EDMS_OPEN)) return;
+    if (!tr.querySelector(SEL_EDMS_OPEN)) return;
+    // 公文系統可能晚一步才標對分頁：已經有同一種按鈕就不動，種類不對（紫色會辦↔簽辦）就換掉
+    const had = wrap.querySelector('.gw-btn.sign');
+    if (had) {
+      if (had.classList.contains('review') === isReview) return;
+      had.remove();
+    }
     const b = doc.createElement('button');
     b.type = 'button';
     b.className = 'gw-btn sign' + (isReview ? ' review' : '');

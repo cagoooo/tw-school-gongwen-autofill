@@ -1072,63 +1072,76 @@
       ],
     },
   };
+  // 處室主任範例：會辦（co）、核稿（check）兩組，套用時放進「我的會辦／核稿意見」，不動擬辦範本
   const DIRECTOR_PRESETS = {
     acad_dir: {
       office: '教務處', title: '教務主任',
-      templates: [
+      co: [
+        { label: '本處無意見，敬悉', text: '本處無意見，敬悉。', level: '第二層決行' },
+      ],
+      check: [
         { label: '如擬', text: '如擬', level: '第二層決行' },
         { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '依計畫辦理，請留意期程', text: '依計畫辦理，請相關組別留意辦理期程。', level: '第二層決行' },
-        { label: '本處無意見，敬悉', text: '本處無意見，敬悉。', level: '第二層決行' },
         { label: '閱畢，擬存查', text: '閱畢，擬存查。', level: '第二層決行' },
       ],
     },
     stud_dir: {
       office: '學務處', title: '學務主任',
-      templates: [
-        { label: '如擬', text: '如擬', level: '第二層決行' },
-        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
+      co: [
         { label: '配合宣導辦理', text: '擬如擬，配合宣導辦理。', level: '第二層決行' },
         { label: '本處無意見，敬悉', text: '本處無意見，敬悉。', level: '第二層決行' },
+      ],
+      check: [
+        { label: '如擬', text: '如擬', level: '第二層決行' },
+        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '閱畢，擬存查', text: '閱畢，擬存查。', level: '第二層決行' },
       ],
     },
     gen_dir: {
       office: '總務處', title: '總務主任',
-      templates: [
-        { label: '如擬', text: '如擬', level: '第二層決行' },
-        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
+      co: [
         { label: '同意動支，請依規定核銷', text: '同意於相關經費項下動支，請依會計規定辦理核銷事宜。', level: '第一層決行' },
         { label: '本處無意見，配合辦理', text: '本處無意見，配合辦理。', level: '第二層決行' },
+      ],
+      check: [
+        { label: '如擬', text: '如擬', level: '第二層決行' },
+        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '閱畢，擬存查', text: '閱畢，擬存查。', level: '第二層決行' },
       ],
     },
     coun_dir: {
       office: '輔導室', title: '輔導主任',
-      templates: [
-        { label: '如擬', text: '如擬', level: '第二層決行' },
-        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
+      co: [
         { label: '配合輔導團隊辦理', text: '擬如擬，配合輔導室團隊辦理。', level: '第二層決行' },
         { label: '本室無意見，敬悉', text: '本室無意見，敬悉。', level: '第二層決行' },
+      ],
+      check: [
+        { label: '如擬', text: '如擬', level: '第二層決行' },
+        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '閱畢，擬存查', text: '閱畢，擬存查。', level: '第二層決行' },
       ],
     },
     hr_dir: {
       office: '人事室', title: '人事主任',
-      templates: [
-        { label: '如擬', text: '如擬', level: '第二層決行' },
+      co: [
         { label: '擬同意公（差）假登記', text: '擬同意以公（差）假登記，課務請依規定辦理。', level: '第一層決行' },
-        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '本室無意見，敬悉', text: '本室無意見，敬悉。', level: '第二層決行' },
+      ],
+      check: [
+        { label: '如擬', text: '如擬', level: '第二層決行' },
+        { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '閱畢，擬存查', text: '閱畢，擬存查。', level: '第二層決行' },
       ],
     },
     acct_dir: {
       office: '會計室', title: '會計主任',
-      templates: [
+      co: [
         { label: '同意動支，請依規定核銷', text: '同意依規定動支，並請於期限內檢據辦理核銷。', level: '第一層決行' },
         { label: '敬悉，依預算科目辦理', text: '敬悉，請依相關預算科目及經費支用規定辦理。', level: '第二層決行' },
         { label: '本室無意見', text: '本室無意見。', level: '第二層決行' },
+      ],
+      check: [
         { label: '擬如擬，陳 鈞長 核示', text: '擬如擬，陳 鈞長 核示。', level: '第一層決行' },
         { label: '閱畢，擬存查', text: '閱畢，擬存查。', level: '第二層決行' },
       ],
@@ -1140,10 +1153,26 @@
       if (!p) return;
       cfg.office = p.office;
       cfg.title = p.title;
-      cfg.templates = p.templates.map((t) => normTpl(t));
+      const next = rawReview({ on: true, co: p.co, check: p.check });
+      const key = (r) => JSON.stringify([r.co, r.check]);
+      // 這一區還是空的、內建四個或別的範例（沒改過）就整組換；老師自己改過的一律留著，只補沒有的
+      const untouched = [{ co: [], check: [] }, { co: globalThis.GW_DEFAULT_REVIEW_TEMPLATES }, ...Object.values(DIRECTOR_PRESETS)].map((r) => key(rawReview(r)));
+      const cur = cfg.reviewTemplates;
+      const keep = !!cur && !untouched.includes(key(cur));
+      let added = next.co.length + next.check.length;
+      if (keep) {
+        added = 0;
+        for (const g of RV_GROUPS) {
+          const have = new Set(cur[g.key].map((t) => t.label.trim()));
+          const more = next[g.key].filter((t) => !have.has(t.label));
+          cur[g.key].push(...more);
+          added += more.length;
+        }
+        cur.on = true;
+      } else cfg.reviewTemplates = next;
       renderAll();
       touch();
-      setMsg(`已套用「${p.title}」常用簽核範本（保留貴校校網網址與既有檔號）。確認檔號後按「💾 儲存並套用」即可！`, 'ok');
+      setMsg(`已套用「${p.title}」範例：${keep ? `您改過的意見都留著，另外補上 ${added} 個` : `${added} 個意見放`}在「我的會辦／核稿意見」，擬辦範本沒有動。確認檔號後按「💾 儲存並套用」即可！`, 'ok');
     });
   });
   document.querySelectorAll('[data-role-preset]').forEach((btn) => {
