@@ -20,7 +20,8 @@
 | 資源 | 連結 |
 |---|---|
 | 🛒 **Chrome 線上應用程式商店**（桃園各校開箱即用） | https://chromewebstore.google.com/detail/mgngigfchifffeiajgekeeadcoglcfbe |
-| 🎬 **5 步驟完整使用教學影片（YouTube）** | https://youtu.be/HjLUcOu5ylQ |
+| 🎬 **第一集：5 步驟完整使用教學（YouTube）** | https://youtu.be/HjLUcOu5ylQ |
+| 🎬 **第二集：六個更省時的新功能（YouTube）** | https://youtu.be/OOhAHfDaQBc |
 | 🧪 **免安裝線上互動練習場**（先在模擬環境練手感） | 專案內 `docs/simulator/index.html`（直接用瀏覽器開啟） |
 | 🗺️ **外縣市公文系統改造實戰手冊** | [docs/ADAPTATION-GUIDE.md](docs/ADAPTATION-GUIDE.md) |
 | 💬 **問題回報與功能許願池** | [GitHub Issues](https://github.com/cagoooo/tw-school-gongwen-autofill/issues) ｜ [阿凱老師許願池](https://cagoooo.github.io/Akai/wish/) |
