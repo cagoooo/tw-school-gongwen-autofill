@@ -785,35 +785,91 @@
     await sleep(1500); // 讓簽核視窗初始化完
     const prevAlert = anySystemAlert();
     const prevAlertText = prevAlert ? prevAlert.alertText : '';
-    const auto = await trustedClickOk(f);
-    if (auto.ok) markSubmitting();
+    const hadMenuBefore = hasTopMenu(menuText);
+    const frameEl = f.frameElement || null;
+    const frameWrap = (frameEl && frameEl.closest && frameEl.closest('.RadWindow')) || frameEl;
+    // 2026-12-26 實機案例：按「確定」後公文系統開 localhost:61161 憑證簽章小窗時，iframe 裡的 rtbcPIN_CODE 常先隱藏或重載，
+    // 不可只看 !sendNextFrame() 就提早判定完成並關掉公文製作視窗，否則 localhost:61161 會失去 opener 永久卡在「簽章中 請稍候」。
+    const signPopups = [];
+    const restores = [];
+    const wrapOpen = (win) => {
+      if (!win || typeof win.open !== 'function') return;
+      const orig = win.open;
+      try {
+        win.open = function (...args) {
+          const opened = orig.apply(this, args);
+          if (opened) signPopups.push(opened);
+          return opened;
+        };
+        restores.push(() => { try { if (win.open !== orig) win.open = orig; } catch (e) { /* ignore */ } });
+      } catch (e) { /* ignore */ }
+    };
+    wrapOpen(window);
+    wrapOpen(f);
+    try {
+      for (let i = 0; i < f.frames.length; i++) wrapOpen(f.frames[i]);
+    } catch (e) { /* ignore */ }
+    const hasOpenSignPopup = () => signPopups.some((p) => { try { return !!(p && !p.closed); } catch (e) { return false; } });
+    const isSendDialogOpen = () => {
+      if (sendNextFrame()) return true;
+      if (frameWrap && frameWrap.isConnected && visible(frameWrap)) return true;
+      return false;
+    };
+    let waitRes = null;
     const what = `${evn} → ${user}`;
-    if (!auto.ok) {
-      const btn = d.getElementById('RadButtonOK');
-      if (btn) {
-        const st = d.createElement('style');
-        st.textContent = '#RadButtonOK{outline:4px solid #c0392b!important;outline-offset:3px;animation:gwPulse 1s ease-in-out infinite}'
-          + '@keyframes gwPulse{50%{outline-color:#f1c40f}}';
-        d.head.appendChild(st);
-        try { btn.focus(); } catch (e) { /* ignore */ }
+    try {
+      const auto = await trustedClickOk(f);
+      if (auto.ok) markSubmitting();
+      if (!auto.ok) {
+        const btn = d.getElementById('RadButtonOK');
+        if (btn) {
+          const st = d.createElement('style');
+          st.textContent = '#RadButtonOK{outline:4px solid #c0392b!important;outline-offset:3px;animation:gwPulse 1s ease-in-out infinite}'
+            + '@keyframes gwPulse{50%{outline-color:#f1c40f}}';
+          d.head.appendChild(st);
+          try { btn.focus(); } catch (e) { /* ignore */ }
+        }
+        window.postMessage({ type: 'GW_ARCHIVE_ASK', msg: `已核對：${what}、PIN 已記住。自動按確定沒成功（${auto.error}），請按紅框的「確定」完成簽章送出。` }, '*');
+      } else {
+        window.postMessage({ type: 'GW_ARCHIVE_ASK', msg: `${note}已核對（${what}）並自動按下「確定」，憑證簽章送出中…` }, '*');
       }
-      window.postMessage({ type: 'GW_ARCHIVE_ASK', msg: `已核對：${what}、PIN 已記住。自動按確定沒成功（${auto.error}），請按紅框的「確定」完成簽章送出。` }, '*');
-    } else {
-      window.postMessage({ type: 'GW_ARCHIVE_ASK', msg: `${note}已核對（${what}）並自動按下「確定」，憑證簽章送出中…` }, '*');
+      // 同時偵測按下確定後公文系統跳出的錯誤提示窗（如 P11 讀卡失敗、憑證錯誤），並等到憑證簽章小窗、傳送框、PostBack 與本頁送出選單都真正結束才算完成
+      let settledSince = 0;
+      let menuStillSince = 0;
+      waitRes = await waitFor(() => {
+        const al = anySystemAlert();
+        if (al && al.alertText && al.alertText !== prevAlertText) return { alert: al.alertText };
+        if (hasOpenSignPopup()) { settledSince = 0; menuStillSince = 0; return null; }
+        if (isSendDialogOpen()) { settledSince = 0; menuStillSince = 0; return null; }
+        if (!pressedOk) return { done: true };
+        if (inPostBack(window)) { settledSince = 0; return null; }
+        if (hadMenuBefore && hasTopMenu(menuText)) {
+          settledSince = 0;
+          if (!menuStillSince) menuStillSince = Date.now();
+          if (Date.now() - menuStillSince >= 60 * 1000) return { stuck: true };
+          return null;
+        }
+        menuStillSince = 0;
+        if (!settledSince) settledSince = Date.now();
+        if (Date.now() - settledSince >= 450) return { done: true };
+        return null;
+      }, 5 * 60 * 1000, 150);
+    } finally {
+      for (const restore of restores) restore();
     }
-    // 同時偵測按下確定後公文系統跳出的錯誤提示窗（如 P11 讀卡失敗、憑證錯誤），不必乾等 5 分鐘
-    const waitRes = await waitFor(() => {
-      if (!sendNextFrame()) return { done: true };
-      const al = anySystemAlert();
-      if (al && al.alertText && al.alertText !== prevAlertText) return { alert: al.alertText };
-      return null;
-    }, 5 * 60 * 1000, 150);
     if (waitRes && waitRes.alert) {
       if (submittingNotified) {
         submittingNotified = false;
         window.postMessage({ type: 'GW_ARCHIVE_CANCELLED' }, '*');
       }
       throw new Error('傳送時公文系統說「' + waitRes.alert + '」，已安全暫停');
+    }
+    if (waitRes && waitRes.stuck) {
+      if (submittingNotified) {
+        submittingNotified = false;
+        window.postMessage({ type: 'GW_ARCHIVE_CANCELLED' }, '*');
+      }
+      throw new Error('已按確定，但公文系統尚未完成「' + menuText + '」（請確認憑證簽章小窗是否已完成）');
     }
     if (!waitRes) throw new Error('「線上簽核傳送」還開著，沒有送出。要送出請按「確定」；不要就按「離開」');
     if (!pressedOk) throw new Error('已離開「線上簽核傳送」，這份公文沒有送出');
