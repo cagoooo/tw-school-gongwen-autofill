@@ -164,7 +164,53 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
     }
     assert.ok(/sel: '#sec-me'[^\n]*NSS/.test(optSrc), '導覽第一步要提到 NSS');
   });
-  test('面板會顯示活動過期提醒', () => assert.ok(/dis\.warning/.test(panelSrc)));
+  test('面板會顯示活動過期提醒、初始即更新附檔快速改名標籤、具防連點鎖且 NSS 離頁重開重置已完成狀態', () => {
+    assert.ok(/dis\.warning/.test(panelSrc));
+    assert.ok(!/if \(\(fileA11y\.perFile\[idx\] \|\| \[\]\)\.length\) updateRowWarns\(\)/.test(panelSrc), '不應只在有 AA 警告時才呼叫 updateRowWarns');
+    assert.ok(/if \(!state \|\| filling\) return;/.test(panelSrc), '填入表單按鈕應防重複點擊');
+    assert.ok(/leftNssForm && state && state\.filledOk/.test(panelSrc), 'NSS 填完離開再進新表單應清空上一份公文');
+  });
+
+  await testAsync('NSS 下架日期跨月／跨年日曆 fallback：有切換月份按鈕會切月才點，無法切月絕不誤點本月日期', async () => {
+    // 案例 1：日曆目前顯示 2026年12月，目標 2027-01-15，提供「下個月」按鈕
+    const dom1 = new JSDOM(`<!doctype html><body>
+      <div><label>下架日期</label><input type="text" placeholder="請選擇日期" value="" readonly></div>
+      <div class="date-picker" style="display:block">
+        <div class="picker-head"><span id="ym">2026年12月</span><button type="button" aria-label="下個月" id="nextM">›</button></div>
+        <table><tr><td class="cell" id="d15">15</td></tr></table>
+      </div>
+    </body>`);
+    const d1 = dom1.window.document;
+    dom1.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 40, height: 20 });
+    let curYm = '2026-12';
+    let clickedYm = '';
+    const inp1 = d1.querySelector('input');
+    // 讓文字直接填入無效（模擬 readonly 日曆選擇器），強迫走點日曆 fallback
+    Object.defineProperty(inp1, 'value', { get() { return this._v || ''; }, set(v) { if (this._allow) this._v = v; } });
+    d1.getElementById('nextM').addEventListener('click', () => { curYm = '2027-01'; d1.getElementById('ym').textContent = '2027年1月'; });
+    d1.getElementById('d15').addEventListener('click', () => { clickedYm = curYm; inp1._allow = true; inp1.value = curYm + '-15'; inp1._allow = false; });
+    const ok1 = await NSS.fillDisable(d1, '2027-01-15 23:59:59');
+    assert.strictEqual(ok1, true, '切月成功後應完成填值');
+    assert.strictEqual(clickedYm, '2027-01', '應切到 2027-01 才點 15 號');
+
+    // 案例 2：日曆停在 2026年12月且沒有切月按鈕 → 絕不可誤點 12 月 15 日
+    const dom2 = new JSDOM(`<!doctype html><body>
+      <div><label>下架日期</label><input type="text" placeholder="請選擇日期" value="" readonly></div>
+      <div class="date-picker" style="display:block">
+        <div class="picker-head"><span>2026年12月</span></div>
+        <table><tr><td class="cell" id="d15">15</td></tr></table>
+      </div>
+    </body>`);
+    const d2 = dom2.window.document;
+    dom2.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 40, height: 20 });
+    let wrongClicks = 0;
+    const inp2 = d2.querySelector('input');
+    Object.defineProperty(inp2, 'value', { get() { return ''; }, set() {} });
+    d2.getElementById('d15').addEventListener('click', () => { wrongClicks++; });
+    const ok2 = await NSS.fillDisable(d2, '2027-01-15 23:59:59');
+    assert.strictEqual(ok2, false, '切不到目標月份應回傳 false');
+    assert.strictEqual(wrongClicks, 0, '跨月失敗絕不可誤點當月 15 號');
+  });
 
   console.log(results.join('\n'));
   process.exit(results.every((r) => r.startsWith('通過')) ? 0 : 1);

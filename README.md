@@ -108,6 +108,8 @@ flowchart LR
 |---|---|---|
 | 桃園市 | 本專案 | 阿凱老師 |
 | 高雄市 | [高雄版（feat/kaohsiung）](https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung) | [@sj115566](https://github.com/sj115566) |
+| 臺南市 | [臺南版・SPEED30 簽辦與批次歸檔（tn-school-gongwen-autofill）](https://github.com/imshikar/tn-school-gongwen-autofill) | [@imshikar](https://github.com/imshikar) |
+| 臺南市 | [臺南版・公文與教育公告送校網（tainan）](https://github.com/IceGGininder/tw-school-gongwen-autofill/tree/tainan) | [@IceGGininder](https://github.com/IceGGininder) |
 
 > 其他縣市的版本由該維護者開發與發布，本專案沒有實測，安裝與使用問題請洽該版本的維護者。改好自己縣市的版本後，歡迎開 Issue 告訴我們，我們會把連結加上來。
 

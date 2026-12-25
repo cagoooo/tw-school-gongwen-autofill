@@ -107,6 +107,34 @@ async function main() {
     const one = await menu({ ...base, reviewTemplates: { on: true, co: mine.co, check: [] } }, '受會');
     check('只設會辦一組 → 不顯示空的核稿標題', same(one.groups, ['會辦意見']) && same(one.labels, ['知悉']), JSON.stringify([one.labels, one.groups]));
   }
+  // 公文製作頁左下角面板：設定過「我的會辦／核稿意見」時可切換分頁點選，預設不勾自動傳送且不改動主辦記憶
+  {
+    const posted = [];
+    const p = page('https://edms.tycg.gov.tw/DocEditorHome', '<div>文號 1150007634</div>', { gwConfig: { ...base, reviewTemplates: mine }, signAutoSend: true });
+    let root = null;
+    const attach = p.W.Element.prototype.attachShadow;
+    p.W.Element.prototype.attachShadow = function (o) { root = attach.call(this, o); return root; };
+    p.W.addEventListener('message', (ev) => { if (ev.data && ev.data.type === 'GW_SIGN_FILL') posted.push(ev.data.job); });
+    p.W.eval(read('edition.js'));
+    p.W.eval(read('sign-templates.js'));
+    p.W.GW_APPLY_CONFIG({ ...base, reviewTemplates: mine });
+    p.W.eval(read('edms.js'));
+    await sleep(120);
+    const tabs = root.querySelector('.panel-tabs');
+    check('公文製作頁左下角：設定會辦／核稿意見後顯示分頁切換列', !!tabs && !tabs.hidden);
+    root.querySelector('.ptab[data-tab="review"]').click();
+    await sleep(30);
+    const rvGroups = [...root.querySelectorAll('.rv-group')].map((g) => g.textContent.trim());
+    const rvBtns = [...root.querySelectorAll('.tpl.rv')];
+    const autoChecked = root.querySelector('.auto').checked;
+    check('公文製作頁切到「會辦／核稿意見」分頁：顯示兩組且自動傳送預設不勾', same(rvGroups, ['會辦意見', '核稿意見']) && rvBtns.length === 3 && autoChecked === false, JSON.stringify({ rvGroups, n: rvBtns.length, autoChecked }));
+    rvBtns[0].click();
+    await sleep(50);
+    const job = posted[0];
+    check('公文製作頁點選會辦意見：帶 reviewKind=co、autoSend=false 且不覆蓋主辦 signAutoSend',
+      !!job && job.text === '知悉，配合辦理' && job.reviewKind === 'co' && job.autoSend === false && !('signAutoSend' in p.saved),
+      JSON.stringify({ job, saved: p.saved }));
+  }
   // 公文系統裡按「存進我的設定」存檔號時會重寫整份設定，不可以弄丟這一區
   {
     const p = page('https://edms.tycg.gov.tw/DocEditorHome', '<div></div>', { gwConfig: { ...base, reviewTemplates: mine } });

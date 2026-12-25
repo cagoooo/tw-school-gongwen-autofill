@@ -987,6 +987,12 @@
     return [...doc.querySelectorAll('th, td')].some((c) => /^結案方式$/.test((c.textContent || '').trim()));
   }
   async function startArchiveItem(item, doc) {
+    // 執行前再次確認批次仍在進行（避免使用者剛按「停止批次」仍被延遲計時器送出下一件）
+    try {
+      const r = await chrome.storage.local.get(BATCH_KEY);
+      const st = r && r[BATCH_KEY];
+      if (!st || !st.active || st.paused || st.current !== item.docNo) return;
+    } catch (e) { return; }
     const b = item.tr && item.tr.querySelector('.gw-btn.archive');
     if (b) { b.disabled = true; b.textContent = '🗄 歸檔中…'; }
     const msg = item.tr && item.tr.querySelector('.gw-msg');
@@ -995,7 +1001,9 @@
     item.send.click();
   }
   async function stopArchiveBatch(doc) {
-    await chrome.storage.local.remove([BATCH_KEY, 'archiveSubmitted']);
+    clearBatchNextTimer();
+    stopBatchPoll();
+    await chrome.storage.local.remove([BATCH_KEY, 'archiveSubmitted', 'pendingArchive']);
     const bar = doc.getElementById('gw-batch-bar');
     if (bar) bar.remove();
   }
@@ -1007,6 +1015,7 @@
       bar.id = 'gw-batch-bar';
       doc.body.insertBefore(bar, doc.body.firstChild);
     }
+    const esc = (s) => String(s || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     bar.className = 'gw-batch-bar' + (state.paused ? ' paused' : '');
     const doneN = (state.done || []).length;
     const unsureN = (state.unsure || []).length;
@@ -1015,7 +1024,7 @@
     const msg = state.paused
       ? `⏸ 批次歸檔已暫停（${progress}）${state.reason ? '：' + state.reason : ''}`
       : `🗄 批次歸檔進行中：${progress}${state.current ? '，正在處理 ' + state.current : ''}`;
-    bar.innerHTML = `<div><b>${msg}</b></div><div style="display:flex;gap:6px;">
+    bar.innerHTML = `<div><b>${esc(msg)}</b></div><div style="display:flex;gap:6px;">
       <button type="button" class="gw-mbtn pri" id="gw-bb-resume" title="${state.paused ? '這一件會列入「待確認」，不會重送' : '重新檢查進度並續送下一件'}">${state.paused ? '▶ 看過了，繼續下一件' : '▶ 檢查並續送'}</button>
       <button type="button" class="gw-mbtn danger" id="gw-bb-stop">停止批次</button>
     </div>`;
@@ -1054,6 +1063,10 @@
   }
   let batchTicking = false;
   let batchPollTimer = 0;
+  let batchNextTimer = 0;
+  function clearBatchNextTimer() {
+    if (batchNextTimer) { clearTimeout(batchNextTimer); batchNextTimer = 0; }
+  }
   function stopBatchPoll() {
     if (batchPollTimer) { clearInterval(batchPollTimer); batchPollTimer = 0; }
   }
@@ -1164,7 +1177,8 @@
       await chrome.storage.local.set({ [BATCH_KEY]: st });
       renderBatchBar(doc, st);
       ensureBatchPoll(doc);
-      setTimeout(() => startArchiveItem(hit, doc), nextDelay);
+      clearBatchNextTimer();
+      batchNextTimer = setTimeout(() => { batchNextTimer = 0; startArchiveItem(hit, doc); }, nextDelay);
     } catch (e) { /* ignore */ } finally { batchTicking = false; }
   }
   function openBatchArchiveModal(doc) {
@@ -1309,7 +1323,13 @@
   const isReviewTab = (doc) => isActiveTab(doc, /^受會/) || isActiveTab(doc, /^會核/);
 
   let signMenu = null;
-  function closeSignMenu() { if (signMenu) { signMenu.remove(); signMenu = null; } }
+  let signAnchor = null;
+  function closeSignMenu(restoreFocus = false) {
+    if (signMenu) { signMenu.remove(); signMenu = null; }
+    const a = signAnchor;
+    signAnchor = null;
+    if (restoreFocus && a && a.isConnected && a.focus) { try { a.focus(); } catch (e) { /* ignore */ } }
+  }
   function openSignMenu(doc, anchor, tr, isReview = false) {
     closeSignMenu();
     const baseT = globalThis.GW_SIGN_TEMPLATES || [];
@@ -1329,7 +1349,7 @@
     m.setAttribute('aria-label', `${docNo} ${isReview ? '會辦意見' : '簽辦範本'}`);
     // 會辦對象是個人（有所屬單位）時，選單只顯示單位，不把姓名直接寫在畫面上（2026-11-15 使用者要求）
     const coTag = (t) => (globalThis.GW_CO_SUMMARY ? globalThis.GW_CO_SUMMARY(t) : (t.coUnit ? '＋會辦' + (t.coUnitParent || t.coUnit) : ''));
-    m.innerHTML = `<div class="gw-sm-h">✍ ${docNo} ${isReview ? '會辦／會核意見（處室主管常用）' : '簽辦（自動填便簽）'}</div>
+    m.innerHTML = `<div class="gw-sm-h">✍ ${esc(docNo)} ${isReview ? '會辦／會核意見（處室主管常用）' : '簽辦（自動填便簽）'}</div>
       ${ready ? `${rec ? `<div class="gw-rec-note">✨ 本機推薦「<b>${esc(rec.label)}</b>」（${esc(rec.reason)}）</div>` : ''}
       <label class="gw-sm-auto"><input type="checkbox" name="gw-auto" ${isReview ? '' : 'checked'}> 填好後自動傳送（陳核／會辦／核稿${globalThis.GW_ALLOW_DECISION_SEND ? '／決行' : ''}）</label>
       ${C.length ? `<div class="gw-sm-cls">${C.map((c, i) => `<label><input type="radio" name="gw-cls" value="${esc(c.cls)}" ${i === 0 ? 'checked' : ''}> ${esc(c.cls)} ${esc(c.name)}</label>`).join('')}</div>` : ''}
@@ -1341,7 +1361,7 @@
     for (const ev of ['mousedown', 'mouseup', 'dblclick']) m.addEventListener(ev, (e) => e.stopPropagation());
     m.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (e.target.closest('.gw-sm-x')) return closeSignMenu();
+      if (e.target.closest('.gw-sm-x')) return closeSignMenu(true);
       if (e.target.closest('.gw-sm-setup')) {
         closeSignMenu();
         try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (err) { /* 擴充功能剛更新 */ }
@@ -1379,6 +1399,7 @@
     });
     doc.body.appendChild(m);
     signMenu = m; // 記下開著的選單，✕／Esc／點外面才關得掉（v1.4.0～v1.8.3 漏寫，✕ 按了沒反應）
+    signAnchor = anchor;
     // 主辦公文「自動傳送」預設打勾（使用者 2026-11-06 要求一次到位），會辦／會核預設不勾讓主任先看過
     if (!isReview) {
       try { chrome.storage.local.get('signAutoSend').then((r) => { const cb = m.querySelector('input[name=gw-auto]'); if (cb) cb.checked = r.signAutoSend !== false; }); } catch (e) { /* ignore */ }
@@ -1562,15 +1583,23 @@
     } catch (e) { /* ignore */ }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        closeSignMenu();
-        const em = document.getElementById('gw-email-modal');
-        if (em) em.remove();
-        const bm = document.getElementById('gw-batch-modal');
-        if (bm) bm.remove();
+        closeSignMenu(true);
+        const mm = document.querySelector('.gw-more-menu');
+        if (mm) mm.remove();
+        for (const id of ['gw-email-modal', 'gw-batch-modal']) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          const x = el.querySelector('.gw-modal-x');
+          if (x) x.click(); else el.remove();
+        }
       }
     });
     // 點選單以外的地方也關閉（選單自己擋掉 mousedown，所以這裡只會收到外面的點擊）
-    document.addEventListener('mousedown', (e) => { if (signMenu && !signMenu.contains(e.target)) closeSignMenu(); });
+    document.addEventListener('mousedown', (e) => {
+      if (signMenu && !signMenu.contains(e.target)) closeSignMenu();
+      const mm = document.querySelector('.gw-more-menu');
+      if (mm && !mm.contains(e.target) && !(e.target && e.target.closest && e.target.closest('.gw-btn.more'))) mm.remove();
+    });
     if (location.pathname.toUpperCase().includes('USER_SHOW_EATTFILE')) decorateEattPage(document);
     handleArchiveConfirm();
     decorateList(document);
