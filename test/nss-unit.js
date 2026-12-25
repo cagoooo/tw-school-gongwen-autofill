@@ -104,6 +104,7 @@ function loadBg({ pages = {}, store = {} }) {
     storage: { local: {
       get: async (k) => Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]])),
       set: async (o) => { Object.assign(store, o); },
+      remove: async (k) => { for (const x of [].concat(k)) delete store[x]; },
     } },
     tabs: { create: async (o) => { log.tabs.push(o.url); } },
     runtime: { openOptionsPage: () => { log.options++; } },
@@ -167,6 +168,55 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
     // 處室還沒有公告，但選單有「校園公告」：用選單的編號直接到新增公告頁，不會拿到「業務職掌」
     const menu = loadBg({ pages: { ...XOOPS_HOME, [HOST + '/modules/school/index.php?department_id=4']: { html: '<a href="/modules/school/index.php?department_id=4&amp;page_id=25">業務職掌</a><a href="/modules/school/index.php?department_id=4&amp;page_id=24"><i></i> 校園公告 </a>' } } });
     assert.strictEqual((await menu.api.openSchoolCreate({ createUrl: HOST + '/modules/school/index.php?department_id=4' })).url, HOST + '/modules/school/index.php?op=school_content_create&department_id=4&page_id=24&type=news');
+  });
+  // 只貼首頁時要帶到「設定的處室」，找不到就開公告頁讓老師選，不預設教務處（學校、公告皆為虛構）
+  const IDX = HOST + '/modules/school/index.php';
+  const mk = (d, p) => `${IDX}?op=school_content_create&department_id=${d}&page_id=${p}&type=news`;
+  const ls = (d, p, text) => `<a href="${IDX}?department_id=${d}&page_id=${p}&type=news">${text}</a>`;
+  const deptPage = (d, name, links = '') => ({ [`${IDX}?department_id=${d}`]: { html: `<title>桃園市示範國小 - ${name}</title>${links}` } });
+  const DEPTS = {
+    [HOST + '/']: { html: `<a href="${IDX}?department_id=2&page_id=8&content_id=9">學務處</a>${ls(2, 2, '點此觀看教務處完整公告')}${ls(3, 13, '點此觀看學務處完整公告')}<a href="${IDX}?department_id=7">行政單位</a>` },
+    ...deptPage(2, '教務處', ls(2, 2, '所有校園公告')), ...deptPage(3, '學務處', ls(3, 13, '所有校園公告')), ...deptPage(7, '人事室', ls(7, 57, '所有校園公告')),
+  };
+  const go = async (office, pages = DEPTS, store = {}) => {
+    const x = loadBg({ pages, store: { gwConfig: { office, createUrl: HOST }, ...store } });
+    await x.api.handleHandoff({ action: 'post', files });
+    return { url: x.log.tabs[0].replace('#gongwen-handoff', ''), store: x.store, x };
+  };
+  await testAsync('只貼首頁：某篇文章的連結剛好叫「學務處」時，不會被它帶到教務處', async () => {
+    const r = await go('學務處');
+    assert.deepStrictEqual([r.url, r.store.createUrl], [mk(3, 13), mk(3, 13)]);
+  });
+  await testAsync('只貼首頁：首頁沒寫處室名稱時，看各處室頁的標題找到正確處室', async () => {
+    assert.strictEqual((await go('人事室')).url, mk(7, 57));
+    const plain = { ...DEPTS, [HOST + '/']: { html: ls(2, 2, '更多') + ls(3, 13, '更多') } };
+    assert.strictEqual((await go('教務處', plain)).url, mk(2, 2), '教務處原本會對，要維持');
+    assert.strictEqual((await go('學務處', plain)).url, mk(3, 13));
+  });
+  await testAsync('只貼首頁：找不到設定的處室，或沒填處室又有好幾個處室時，開公告頁讓老師選，不記成教務處', async () => {
+    for (const office of ['總務處', '其他', '']) {
+      const r = await go(office);
+      assert.deepStrictEqual([office, r.url, r.store.createUrl], [office, IDX + '?op=all_news', undefined]);
+    }
+  });
+  await testAsync('只貼首頁：處室自己沒有公告頁、全校只有一個公告頁時，照舊用共用的那一頁', async () => {
+    const shared = { [HOST + '/']: { html: ls(2, 2, '更多公告') + `<a href="${IDX}?department_id=3">學務處</a>` }, ...deptPage(2, '教務處', ls(2, 2, '所有校園公告')), ...deptPage(3, '學務處') };
+    assert.strictEqual((await go('學務處', shared)).url, mk(2, 2));
+    const broken = { ...shared }; delete broken[`${IDX}?department_id=3`];
+    assert.strictEqual((await go('學務處', broken)).url, IDX + '?op=all_news', '處室頁讀不到時不可以當成沒有公告頁');
+  });
+  await testAsync('以前猜錯而記住的別處室公告頁會更正一次；讀不到或看不出來就保留', async () => {
+    const wrong = { createUrl: mk(2, 2) };
+    const r = await go('學務處', DEPTS, wrong);
+    assert.deepStrictEqual([r.url, r.store.createUrl], [mk(3, 13), mk(3, 13)]);
+    r.store.createUrl = mk(2, 2); // 更正過之後，老師自己選的不再動
+    await r.x.api.handleHandoff({ action: 'post', files });
+    assert.strictEqual(r.x.log.tabs[1], mk(2, 2) + '#gongwen-handoff');
+    assert.strictEqual((await go('教務處', DEPTS, wrong)).url, mk(2, 2), '本來就對的不動');
+    assert.strictEqual((await go('學務處', {}, wrong)).url, mk(2, 2), '連不上校網時保留');
+    assert.strictEqual((await go('學務處', { ...DEPTS, ...deptPage(2, '教導處') }, wrong)).url, mk(2, 2), '小校的教導處看不出來時保留');
+    const own = await go('學務處', DEPTS, { gwConfig: { office: '學務處', createUrl: `${IDX}?department_id=2` }, createUrl: mk(2, 2) });
+    assert.strictEqual(own.url, mk(2, 2), '設定頁明確指定的處室不動');
   });
   await testAsync('設定頁與說明都有寫 NSS 要貼公告頁，不再只叫人貼首頁', async () => {
     const html = fs.readFileSync(path.join(ROOT, 'extension', 'options.html'), 'utf8');

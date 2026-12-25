@@ -89,5 +89,27 @@ async function test(name, fn) {
     assert.strictEqual(r.fab, false);
   });
 
+  await test('某篇文章的連結剛好叫「學務處」時，不會被它帶到教務處', async () => {
+    const art = `<a href="${BASE}?department_id=2&page_id=8&content_id=9">學務處</a>`;
+    const r = await open('?op=all_news', art + menu(3, '學務處公告') + news(2, 2, '公告') + news(3, 13, '公告'), { ...pending(), gwConfig: { office: '學務處' } });
+    assert.ok(r.go);
+    assert.strictEqual(r.data.createUrl, create(3, 13));
+  });
+
+  await test('找不到設定的處室，或沒填處室又有好幾個處室時，不給會帶到教務處的按鈕', async () => {
+    for (const office of ['總務處', '']) {
+      const r = await open('?op=all_news', news(2, 2, '公告') + news(3, 13, '公告'), { ...pending(), gwConfig: { office } });
+      assert.deepStrictEqual([office, r.go, r.fab, r.data.createUrl], [office, false, false, undefined]);
+      assert.ok(/公告列表/.test(r.banner));
+    }
+    assert.ok((await open('?op=all_news', news(2, 2, '公告'), pending())).go, '全校只有一個公告頁時照舊');
+  });
+
+  await test('只是逛別的處室公告頁時有按鈕可用，但不默默記成老師的處室', async () => {
+    const r = await open('?department_id=2&page_id=2&type=news', menu(2, '教務處') + menu(3, '學務處') + news(2, 2, '公告'), { ...pending(), gwConfig: { office: '學務處' } });
+    assert.ok(r.go && r.fab);
+    assert.strictEqual(r.data.createUrl, undefined);
+  });
+
   process.exit(bad ? 1 : 0);
 })();

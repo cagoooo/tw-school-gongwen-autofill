@@ -74,7 +74,8 @@
         const label = a.textContent.replace(/\s+/g, '');
         const d = p.searchParams.get('department_id') || '';
         const pg = p.searchParams.get('page_id') || '';
-        if (preferOffice && d) {
+        // 單篇文章（content_id）的標題也可能剛好叫「學務處」，只看選單
+        if (preferOffice && d && !p.searchParams.get('content_id')) {
           const sc = officeMatchScore(a.textContent, preferOffice);
           if (sc > bestScore) { bestScore = sc; officeDept = d; }
         }
@@ -91,10 +92,12 @@
     const matched = (curDept && candidates.find((c) => c.d === curDept))
       || (preferDept ? candidates.find((c) => c.d === preferDept) : (officeDept && candidates.find((c) => c.d === officeDept)));
     if (!matched && (curDept || preferDept)) return { url: '', confident: false };
-    const hit = matched || candidates.find((c) => c.d === '2') || candidates[0];
+    // 不預設教務處（2 號）：對不上設定的處室就不給按鈕；沒填處室時，全校只有一個公告頁才直接用
+    const hit = matched || (!preferOffice && new Set(candidates.map((c) => c.d)).size === 1 ? candidates[0] : null);
+    if (!hit) return { url: '', confident: false };
     return {
       url: `https://${hit.host}${hit.pathname}?op=school_content_create&department_id=${hit.d}&page_id=${hit.pg}&type=news`,
-      confident: !!matched || !preferOffice,
+      confident: !preferOffice || hit.d === officeDept, // 只是逛到別的處室時不默默記住
     };
   }
 
