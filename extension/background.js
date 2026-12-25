@@ -134,6 +134,15 @@ function extractNewsCreateUrlFromHtml(html, baseUrl, officeName, preferredDeptId
         if (!pairs.some((x) => x.d === d && x.p === pg)) pairs.push({ d, p: pg });
       }
     }
+    // 選單的「校園公告」連結不一定有 type=news；還沒有公告的處室只剩這個連結查得到編號
+    const menuRe = /<a\b[^>]*href=["'][^"']*modules\/school\/index\.php\?([^"']+)["'][^>]*>([\s\S]{1,200}?)<\/a>/gi;
+    while ((m = menuRe.exec(cleanHtml))) {
+      if (!/^(所有)?校園公告$/.test(m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ''))) continue;
+      const q = new URLSearchParams(m[1]);
+      const d = q.get('department_id');
+      const pg = q.get('page_id');
+      if (d && pg && !q.get('type') && !pairs.some((x) => x.d === d)) pairs.push({ d, p: pg });
+    }
     if (!pairs.length) return '';
     const wantDept = String(preferredDeptId || getDeptId(baseUrl) || '').trim();
     if (wantDept) {
@@ -199,8 +208,8 @@ async function ensureFullNewsCreateUrl(targetUrl, officeName) {
         chrome.storage.local.set({ createUrl: fromHome }).catch(() => {});
         return fromHome;
       }
-      // 查不到 page_id 時仍堅持保留老師指定的處室編號（不退回 department_id=2）
-      return `${baseRoot}/modules/school/index.php?op=school_content_create&department_id=${wantDept}&page_id=2&type=news`;
+      // 查不到 page_id 時不猜（各校、各處室都不同，猜錯會發到別的處室）：開該處室頁，由 school-news-fab.js 接續帶入
+      return `${baseRoot}/modules/school/index.php?department_id=${wantDept}`;
     }
 
     // 2. 只有學校首頁：先查首頁 HTML
@@ -232,8 +241,8 @@ async function ensureFullNewsCreateUrl(targetUrl, officeName) {
       chrome.storage.local.set({ createUrl: found }).catch(() => {});
       return found;
     }
-    // 備援：XOOPS 校網模組無參數一定會拋 TypeError，改補標準預設公告參數（department_id=2&page_id=2）
-    return `${baseRoot}/modules/school/index.php?op=school_content_create&department_id=2&page_id=2&type=news`;
+    // 備援：連不上首頁或首頁沒有公告連結時也不猜編號，改開「全部公告」頁，由 school-news-fab.js 找出正確網址
+    return `${baseRoot}/modules/school/index.php?op=all_news`;
   } catch (e) {
     return targetUrl;
   }
@@ -530,7 +539,7 @@ async function openSchoolCreate(msg) {
   url = await ensureFullNewsCreateUrl(url, office || (cfg.gwConfig && cfg.gwConfig.office));
   if (!url) return { ok: false, needPage: true, error: NSS_PAGE_NEEDED };
   await chrome.tabs.create({ url });
-  return { ok: true, url };
+  return { ok: true, url, needPick: !hasFullNewsParams(url) }; // needPick：還沒找到公告編號，開的是公告頁
 }
 
 // 打開「我的設定」；有帶 fix 代表哪一格出錯，先記下來讓設定頁停在那裡

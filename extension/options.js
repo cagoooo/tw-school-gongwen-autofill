@@ -1266,6 +1266,10 @@
             setMsg('⚠ ' + ((res && res.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || '開啟失敗'), 'err');
             return;
           }
+          if (res.needPick) {
+            setMsg('已開啟貴校的公告頁，但還查不到公告頁編號。請先登入校網、點進貴處室的公告列表，再把那一頁的網址貼到「貴校校網網址」並儲存。', '');
+            return;
+          }
           setMsg('✓ 已開啟貴校「新增公告」頁！確認右下角有綠色「📄 公文自動填入」按鈕即準備完成。', 'ok');
         });
       } else {

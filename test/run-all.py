@@ -26,6 +26,7 @@ BASIC = [
     ['node', 'test/edition-defaults.js'],
     ['node', 'test/unit.js'],
     ['node', 'test/nss-unit.js'],
+    ['node', 'test/school-news-fab.js', 'extension'],
     ['node', 'test/peer-features.js'],
     ['node', 'test/odis-signmenu-close.js', 'extension/odis.js'],
     ['node', 'test/odis-sign-late.js', 'extension/odis.js'],

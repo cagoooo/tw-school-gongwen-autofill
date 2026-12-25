@@ -151,11 +151,22 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
     const c = loadBg({ pages: NSS_HOME, store: { createUrl: 'https://www.other.tyc.edu.tw/nss/s/main/p/staff1' } });
     assert.strictEqual((await c.api.openSchoolCreate({ createUrl: HOST })).ok, false);
   });
-  await testAsync('XOOPS 學校照舊自動偵測，連不上首頁時也維持原本備援', async () => {
+  await testAsync('XOOPS 學校照舊自動偵測，查不到公告編號時開公告頁讓老師選，不猜 page_id=2', async () => {
     const x = loadBg({ pages: XOOPS_HOME });
     assert.strictEqual((await x.api.openSchoolCreate({ createUrl: HOST })).url, HOST + '/modules/school/index.php?op=school_content_create&department_id=5&page_id=12&type=news');
     const off = loadBg({});
-    assert.strictEqual((await off.api.openSchoolCreate({ createUrl: HOST })).url, HOST + '/modules/school/index.php?op=school_content_create&department_id=2&page_id=2&type=news');
+    const r = await off.api.openSchoolCreate({ createUrl: HOST });
+    assert.deepStrictEqual([r.ok, r.url, r.needPick], [true, HOST + '/modules/school/index.php?op=all_news', true]);
+    assert.strictEqual((await x.api.openSchoolCreate({ createUrl: HOST })).needPick, false);
+    // 指定處室但查不到編號：停在那個處室，公文照樣暫存等老師接續
+    const dept = loadBg({ pages: XOOPS_HOME, store: { gwConfig: { createUrl: HOST + '/modules/school/index.php?department_id=4' } } });
+    await dept.api.handleHandoff({ action: 'post', files });
+    assert.deepStrictEqual(dept.log.tabs, [HOST + '/modules/school/index.php?department_id=4#gongwen-handoff']);
+    assert.ok(dept.store.pendingHandoff);
+    assert.strictEqual(dept.store.createUrl, undefined);
+    // 處室還沒有公告，但選單有「校園公告」：用選單的編號直接到新增公告頁，不會拿到「業務職掌」
+    const menu = loadBg({ pages: { ...XOOPS_HOME, [HOST + '/modules/school/index.php?department_id=4']: { html: '<a href="/modules/school/index.php?department_id=4&amp;page_id=25">業務職掌</a><a href="/modules/school/index.php?department_id=4&amp;page_id=24"><i></i> 校園公告 </a>' } } });
+    assert.strictEqual((await menu.api.openSchoolCreate({ createUrl: HOST + '/modules/school/index.php?department_id=4' })).url, HOST + '/modules/school/index.php?op=school_content_create&department_id=4&page_id=24&type=news');
   });
   await testAsync('設定頁與說明都有寫 NSS 要貼公告頁，不再只叫人貼首頁', async () => {
     const html = fs.readFileSync(path.join(ROOT, 'extension', 'options.html'), 'utf8');
