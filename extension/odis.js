@@ -1220,18 +1220,32 @@
     if (/目前資料共\s*\d+\s*筆/.test((doc.body && doc.body.textContent) || '')) return true;
     return [...doc.querySelectorAll('th, td')].some((c) => /^結案方式$/.test((c.textContent || '').trim()));
   }
-  async function startArchiveItem(item, doc) {
-    // 執行前再次確認批次仍在進行（避免使用者剛按「停止批次」仍被延遲計時器送出下一件）
+  async function startArchiveItem(docNo, doc) {
+    // 執行前再次確認批次仍在進行且尚未實際點出（避免停止後漏送，或頁面重整重複送出）
+    let st = null;
     try {
       const r = await chrome.storage.local.get(BATCH_KEY);
-      const st = r && r[BATCH_KEY];
-      if (!st || !st.active || st.paused || st.current !== item.docNo) return;
+      st = r && r[BATCH_KEY];
+      if (!st || !st.active || st.paused || st.current !== docNo || st.dispatched) return;
     } catch (e) { return; }
+    // 每次點出前重新從最新 DOM 抓取按鈕，避免等待期間公文系統局部更新（UpdatePanel）造成舊按鈕失效
+    const item = getArchiveCandidates(doc).find((c) => c.docNo === docNo);
+    if (!item || !item.send || !item.send.isConnected) {
+      setTimeout(() => tickArchiveBatch(doc), 400);
+      return;
+    }
+    const now = Date.now();
+    st.dispatched = true;
+    st.dispatchedTs = now;
+    st.ts = now;
+    await chrome.storage.local.set({
+      [BATCH_KEY]: st,
+      pendingArchive: { docNo: item.docNo, subject: item.subject || '', ts: now },
+    });
     const b = item.tr && item.tr.querySelector('.gw-btn.archive');
     if (b) { b.disabled = true; b.textContent = '🗄 歸檔中…'; }
     const msg = item.tr && item.tr.querySelector('.gw-msg');
     if (msg) msg.textContent = `🗄 ${item.docNo} 批次歸檔中…`;
-    await chrome.storage.local.set({ pendingArchive: { docNo: item.docNo, subject: item.subject || '', ts: Date.now() } });
     item.send.click();
   }
   async function stopArchiveBatch(doc) {
@@ -1348,7 +1362,7 @@
       const settle = async (key) => {
         st[key] = [...new Set([...(st[key] || []), st.current])];
         st.queue = (st.queue || []).filter((q) => q.docNo !== st.current);
-        Object.assign(st, { current: '', paused: false, reason: '', diag: '', letGo: '', reloadedFor: '', reExpandedFor: '', ts: Date.now() });
+        Object.assign(st, { current: '', dispatched: false, dispatchedTs: 0, paused: false, reason: '', diag: '', letGo: '', reloadedFor: '', reExpandedFor: '', ts: Date.now() });
         await chrome.storage.local.set({ [BATCH_KEY]: st });
       };
       if ((result && result.ok) || confirmedByExit) {
@@ -1381,7 +1395,7 @@
         await chrome.storage.local.set({ [BATCH_KEY]: st });
         renderBatchBar(doc, st);
         return;
-      } else if (st.current && !st.paused && (result || Date.now() - Number(st.stepTs || 0) >= BATCH_NO_RESULT_MS)) {
+      } else if (st.current && !st.paused && (result || Date.now() - Number(st.dispatchedTs || st.stepTs || 0) >= BATCH_NO_RESULT_MS)) {
         stopBatchPoll();
         st.paused = true;
         st.diag = globalThis.GW_DIAG ? GW_DIAG.classify(result ? result.msg : '沒收到歸檔結果') : ''; // 只存代碼
@@ -1423,7 +1437,35 @@
       }
       renderBatchBar(doc, st);
       if (st.paused) { stopBatchPoll(); return; }
-      if (st.current) { ensureBatchPoll(doc); return; }
+      if (st.current) {
+        // 2026-12-26 實機案例：排入延遲計時（dispatched===false）還沒點下去時若公文系統剛好重整清單，
+        // 舊頁面的 setTimeout 會消失；新頁面載入後發現尚未實際點出且無計時器，立刻自動補點，不再乾等 90 秒暫停
+        if (st.dispatched === false && !batchNextTimer) {
+          const liveHit = cands.find((c) => c.docNo === st.current);
+          if (liveHit) {
+            ensureBatchPoll(doc);
+            batchNextTimer = setTimeout(() => { batchNextTimer = 0; startArchiveItem(st.current, doc); }, 800);
+            return;
+          }
+          if (pageInfo.canExpand && st.reExpandedFor !== st.current) {
+            st.reExpandedFor = st.current;
+            st.ts = Date.now();
+            await chrome.storage.local.set({ [BATCH_KEY]: st });
+            await triggerPageSizeExpand(doc, pageInfo, { reopen: false });
+            return;
+          }
+          if (tableLoaded) {
+            st.skipped = [...new Set([...(st.skipped || []), st.current])];
+            st.queue = (st.queue || []).filter((q) => q.docNo !== st.current);
+            Object.assign(st, { current: '', dispatched: false, reExpandedFor: '', ts: Date.now() });
+            await chrome.storage.local.set({ [BATCH_KEY]: st });
+            setTimeout(() => tickArchiveBatch(doc), 300);
+            return;
+          }
+        }
+        ensureBatchPoll(doc);
+        return;
+      }
       // 找下一件；若公文系統中途把「每頁顯示」打回 10 筆導致下一件在第 2 頁，先自動展開回最大筆數，絕不誤略過！
       const next = st.queue[0];
       const hit = cands.find((c) => c.docNo === next.docNo);
@@ -1444,6 +1486,8 @@
         return;
       }
       st.current = next.docNo;
+      st.dispatched = false;
+      st.dispatchedTs = 0;
       st.stepTs = Date.now();
       st.ts = Date.now();
       await chrome.storage.local.remove('archiveSubmitted');
@@ -1451,7 +1495,7 @@
       renderBatchBar(doc, st);
       ensureBatchPoll(doc);
       clearBatchNextTimer();
-      batchNextTimer = setTimeout(() => { batchNextTimer = 0; startArchiveItem(hit, doc); }, nextDelay);
+      batchNextTimer = setTimeout(() => { batchNextTimer = 0; startArchiveItem(next.docNo, doc); }, nextDelay);
     } catch (e) { /* ignore */ } finally { batchTicking = false; }
   }
   function openBatchArchiveModal(doc, opts = {}) {
@@ -1578,7 +1622,7 @@
       const oldDone = doc.getElementById('gw-odis-done');
       if (oldDone) oldDone.remove();
       try { await chrome.storage.local.remove([BATCH_FOLLOWUP_KEY, BATCH_EXPAND_KEY]); } catch (e) { /* ignore */ }
-      await chrome.storage.local.set({ [BATCH_KEY]: { active: true, paused: false, hadMorePages: !!pageInfo.hasMorePages, queue, done: [], current: '', reason: '', ts: Date.now(), stepTs: 0 } });
+      await chrome.storage.local.set({ [BATCH_KEY]: { active: true, paused: false, hadMorePages: !!pageInfo.hasMorePages, queue, done: [], current: '', dispatched: false, reason: '', ts: Date.now(), stepTs: 0 } });
       tickArchiveBatch(doc);
     });
     doc.body.appendChild(back);
@@ -1604,12 +1648,14 @@
       anchor.insertAdjacentElement('afterend', btn);
     }
     const showTotal = pageInfo.hasMorePages && pageInfo.total > cands.length;
-    btn.textContent = showTotal ? `🗄 批次歸檔 (${cands.length}／共${pageInfo.total})` : `🗄 批次歸檔 (${cands.length})`;
-    btn.title = pageInfo.canExpand
+    const nextText = showTotal ? `🗄 批次歸檔 (${cands.length}／共${pageInfo.total})` : `🗄 批次歸檔 (${cands.length})`;
+    if (btn.textContent !== nextText) btn.textContent = nextText;
+    const nextTitle = pageInfo.canExpand
       ? `目前只顯示本頁 ${cands.length} 件（全部共 ${pageInfo.total} 筆），點開可一鍵展開每頁 ${pageInfo.maxSize} 筆一次核對歸檔`
       : (showTotal
         ? `一次核對並批次歸檔本頁勾選的決行存查公文（全部共 ${pageInfo.total} 筆，跑完會自動提示續批下一頁）`
         : '一次核對並批次歸檔本頁勾選的決行存查公文');
+    if (btn.title !== nextTitle) btn.title = nextTitle;
   }
 
   // ---------- 主辦公文：✍ 簽辦（選範本 → 打開公文製作 → 自動填便簽） ----------
