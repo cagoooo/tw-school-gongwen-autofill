@@ -1255,6 +1255,20 @@
     const bar = doc.getElementById('gw-batch-bar');
     if (bar) bar.remove();
   }
+  function formatBatchEta(state) {
+    if (!state || !state.active || state.paused) return '';
+    const rem = (state.queue || []).length;
+    if (rem <= 0) return '';
+    const perMs = (Number(state.timedCount) >= 1 && Number(state.avgMs) > 0)
+      ? Math.max(5000, Number(state.avgMs) + 2000)
+      : 10000;
+    const sec = Math.max(5, Math.round((rem * perMs) / 1000));
+    if (sec < 60) return `約剩 ${sec} 秒`;
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    if (m >= 10 || s < 10) return `約剩 ${m} 分鐘`;
+    return `約剩 ${m} 分 ${s} 秒`;
+  }
   function renderBatchBar(doc, state) {
     let bar = doc.getElementById('gw-batch-bar');
     if (!state || !state.active) { if (bar) bar.remove(); return; }
@@ -1269,10 +1283,15 @@
     const unsureN = (state.unsure || []).length;
     const total = doneN + unsureN + (state.queue || []).length;
     const progress = `已完成 ${doneN}/${total} 件${unsureN ? `，待確認 ${unsureN} 件` : ''}`;
+    const eta = formatBatchEta(state);
     const msg = state.paused
       ? `⏸ 批次歸檔已暫停（${progress}）${state.reason ? '：' + state.reason : ''}`
-      : `🗄 批次歸檔進行中：${progress}${state.current ? '，正在處理 ' + state.current : ''}`;
-    bar.innerHTML = `<div><b>${esc(msg)}</b></div><div style="display:flex;gap:6px;">
+      : `🗄 批次歸檔進行中：${progress}${state.current ? '，正在處理 ' + state.current : ''}${eta ? `（${eta}）` : ''}`;
+    const retryHtml = state.paused && state.current
+      ? '<button type="button" class="gw-mbtn" id="gw-bb-retry" title="確認這一件還沒歸檔、讀卡機正常後，重新送出目前這一件">🔁 重試這一件</button>'
+      : '';
+    bar.innerHTML = `<div><b>${esc(msg)}</b></div><div style="display:flex;gap:6px;flex-wrap:wrap;">
+      ${retryHtml}
       <button type="button" class="gw-mbtn pri" id="gw-bb-resume" title="${state.paused ? '這一件會列入「待確認」，不會重送' : '重新檢查進度並續送下一件'}">${state.paused ? '▶ 看過了，繼續下一件' : '▶ 檢查並續送'}</button>
       <button type="button" class="gw-mbtn danger" id="gw-bb-stop">停止批次</button>
     </div>`;
@@ -1284,6 +1303,42 @@
       try { await chrome.storage.local.remove([BATCH_FOLLOWUP_KEY, BATCH_EXPAND_KEY]); } catch (e) { /* ignore */ }
       stopArchiveBatch(doc);
     });
+    const retry = bar.querySelector('#gw-bb-retry');
+    if (retry) {
+      retry.addEventListener('click', async () => {
+        if (!state.paused || !state.current) return;
+        const candsNow = getArchiveCandidates(doc);
+        const liveHit = candsNow.find((c) => c.docNo === state.current);
+        const pageInfoNow = getPaginationInfo(doc);
+        if (!liveHit && !pageInfoNow.canExpand && isCommitTableLoaded(doc)) {
+          const updated = {
+            ...state,
+            reason: `文號 ${state.current} 已不在清單上，無法重試（若已歸檔完成，請點「▶ 看過了，繼續下一件」）`,
+            ts: Date.now(),
+          };
+          await chrome.storage.local.set({ [BATCH_KEY]: updated });
+          renderBatchBar(doc, updated);
+          return;
+        }
+        clearBatchNextTimer();
+        await chrome.storage.local.remove(['archiveSubmitted', 'pendingArchive']);
+        const next = {
+          ...state,
+          paused: false,
+          reason: '',
+          diag: '',
+          letGo: '',
+          reloadedFor: '',
+          reExpandedFor: '',
+          dispatched: false,
+          dispatchedTs: 0,
+          stepTs: Date.now(),
+          ts: Date.now(),
+        };
+        await chrome.storage.local.set({ [BATCH_KEY]: next });
+        tickArchiveBatch(doc);
+      });
+    }
     const resume = bar.querySelector('#gw-bb-resume');
     if (resume) {
       resume.addEventListener('click', async () => {
@@ -1360,6 +1415,15 @@
       const confirmedByExit = !!(subMatched && sub.closed && tableLoaded && !listed && !pageInfo.canExpand);
       let nextDelay = (st.done || []).length ? 2000 : 1200;
       const settle = async (key) => {
+        if (key === 'done') {
+          const dur = Date.now() - Number(st.dispatchedTs || st.stepTs || 0);
+          if (dur >= 1000 && dur <= 120000) {
+            const prevN = Number(st.timedCount) || 0;
+            const prevAvg = Number(st.avgMs) || 0;
+            st.timedCount = prevN + 1;
+            st.avgMs = Math.round((prevAvg * prevN + dur) / st.timedCount);
+          }
+        }
         st[key] = [...new Set([...(st[key] || []), st.current])];
         st.queue = (st.queue || []).filter((q) => q.docNo !== st.current);
         Object.assign(st, { current: '', dispatched: false, dispatchedTs: 0, paused: false, reason: '', diag: '', letGo: '', reloadedFor: '', reExpandedFor: '', ts: Date.now() });

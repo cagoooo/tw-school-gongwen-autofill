@@ -229,6 +229,47 @@ async function start() {
     newSent.join() === B && t.sent.join() === A,
     `oldSent=${t.sent.join()}, newSent=${newSent.join()}`);
 
+  // 新情境 12：進行中的進度條顯示預估剩餘時間（「約剩」）
+  t = await start();
+  check('進行中批次條顯示預估剩餘時間', /約剩/.test(t.bar()), t.bar());
+
+  // 新情境 13：歸檔失敗暫停時出現「🔁 重試這一件」，按下去重送同一件（不跳過、不列待確認）並順利完成整批
+  t = await start();
+  await t.result(A, false, '讀卡機暫時忙碌');
+  await t.wait(5000);
+  const retryBtn = t.d.querySelector('#gw-bb-retry');
+  check('暫停時顯示「重試這一件」按鈕', !!retryBtn && /重試這一件/.test(retryBtn.textContent), t.bar());
+  if (retryBtn) {
+    retryBtn.click();
+    await t.wait(2000);
+    check('點「重試這一件」→ 重新送出同一件 A，不跳過也不列待確認',
+      t.sent.join() === `${A},${A}` && t.st() && !t.st().paused && t.st().current === A && !(t.st().unsure || []).length,
+      `sent=${t.sent.join()}, st=${JSON.stringify(t.st())}`);
+    await t.result(A, true);
+    await t.wait(6000);
+    check('重試成功後順利推進第二件 B 且保留實測均速',
+      t.sent.join() === `${A},${A},${B}` && (t.st().done || []).join() === A,
+      `sent=${t.sent.join()}, st=${JSON.stringify(t.st())}`);
+  } else {
+    check('點「重試這一件」→ 重新送出同一件 A，不跳過也不列待確認', false, '沒有重試按鈕');
+    check('重試成功後順利推進第二件 B 且保留實測均速', false, '沒有重試按鈕');
+  }
+
+  // 新情境 14：暫停時該文號已不在清單上 → 點「重試這一件」不可誤送，維持暫停並提示
+  t = await start();
+  t.hide(A);
+  await t.wait(120000);
+  const retryBtn2 = t.d.querySelector('#gw-bb-retry');
+  if (retryBtn2) {
+    retryBtn2.click();
+    await t.wait(2000);
+    check('該文號已不在清單上時點「重試這一件」→ 不重送、維持暫停並提示',
+      t.sent.join() === A && t.st() && t.st().paused === true && /不在清單上/.test(t.bar()),
+      `sent=${t.sent.join()}, bar=${t.bar()}`);
+  } else {
+    check('該文號已不在清單上時點「重試這一件」→ 不重送、維持暫停並提示', false, '沒有重試按鈕');
+  }
+
   console.log(bad ? `✗ 共 ${bad} 項失敗` : '✓ 批次歸檔測試全部通過');
   process.exit(bad ? 1 : 0);
 })();
