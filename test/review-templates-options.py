@@ -44,7 +44,8 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
     page.goto(url)
     page.evaluate("() => localStorage.setItem('gwTourDone', '1')")
     page.reload()
-    page.wait_for_selector('#review-on')
+    # 檔號列要等設定讀完才會出現；太早填字會被載入的內容蓋掉
+    page.wait_for_selector('#cls-list .cls-row')
     saved = lambda: page.evaluate("async () => (await chrome.storage.local.get('gwConfig')).gwConfig")
     labels = lambda g: page.eval_on_selector_all(f'#rv-{g} .rv-row', "rows => rows.map(r => r.querySelector('input').value)")
 
@@ -56,6 +57,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
 
     # 1. 還沒設定
     check('沒設定過：開關是關的、清單收起來', not page.is_checked('#review-on') and not page.is_visible('#rv-body'))
+    check('會辦／核稿意見標題不寫成主任專用（承辦人也會收到受會公文）', '主任' not in page.locator('#h-rv').inner_text(), page.locator('#h-rv').inner_text())
     page.fill('#title', '教務主任')
     page.fill('#cls-list .cls-row input:first-of-type', '019')
     save()
@@ -124,6 +126,8 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
     heads = odis.eval_on_selector_all('.gw-signmenu .gw-sm-g', 'e => e.map(x => x.textContent.trim())')
     n = odis.locator('.gw-signmenu .gw-sm-tpl[data-i]').count()
     check('公文系統紫色選單：兩組標題、只有這五個意見', heads == ['會辦意見', '核稿意見'] and n == 5, (heads, n))
+    menu_head = odis.locator('.gw-signmenu .gw-sm-h').inner_text()
+    check('公文系統紫色選單標題不寫成處室主管專用', '主管' not in menu_head and '主任' not in menu_head, menu_head)
     check('公文系統紫色選單：自動傳送沒有打勾', not odis.is_checked('.gw-signmenu input[name=gw-auto]'))
 
     # 關掉就恢復原樣，但打好的字還留著
@@ -146,7 +150,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
       await chrome.storage.local.set({ gwConfig: c });
     }""")
     page.reload()
-    page.wait_for_selector('#review-on')
+    page.wait_for_selector('#cls-list .cls-row')
     page.wait_for_function("() => document.querySelectorAll('#tpl-list .tpl').length === 1")
     preset = lambda k: page.click(f'[data-director-preset="{k}"]')
     mine = lambda: page.eval_on_selector_all('#tpl-list .tpl', "e => e.map(x => x.querySelector('input').value)")
