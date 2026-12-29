@@ -120,6 +120,16 @@ flowchart LR
 
 > 其他縣市的版本由該維護者開發與發布，本專案沒有實測，安裝與使用問題請洽該版本的維護者。改好自己縣市的版本後，歡迎開 Issue 告訴我們，我們會把連結加上來。
 
+### 🏢 學校以外的機關版本
+
+也有其他機關的公務夥伴，拿去改成自己單位用的版本了，**學校請選上面的各縣市版本**：
+
+| 機關 | 版本 | 維護者 |
+|---|---|---|
+| 臺南市政府警察局 | [警察局版・SPEED30／DocNet 簽、便簽、函範本、智慧列印、專案管制與批次作業中心（Gongwen-Autofill-Extension）](https://github.com/lianghao02/Gongwen-Autofill-Extension)｜[安裝與下載](https://github.com/lianghao02/Gongwen-Autofill-Extension#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B3-%E6%AD%A5%E9%A9%9F%E5%AE%89%E8%A3%9D) | [@lianghao02](https://github.com/lianghao02) |
+
+> 這個版本只適用該機關的公文系統，由維護者自行開發，本專案沒有實測。
+
 ---
 
 ## 🔒 資安與隱私承諾

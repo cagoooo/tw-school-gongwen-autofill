@@ -41,6 +41,10 @@
 - 臺南市（SPEED30 簽辦、檔號、批次歸檔與校網公告）：https://github.com/mickey811teaching/tainan-gongwen（安裝與下載：https://github.com/mickey811teaching/tainan-gongwen#-%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F%E5%8F%B0%E5%8D%97，@mickey811teaching）
 - 臺南市（公文與教育公告送校網）：https://github.com/IceGGininder/tw-school-gongwen-autofill/tree/tainan（安裝與下載：https://github.com/IceGGininder/tw-school-gongwen-autofill/blob/tainan/README.md#%E5%AE%89%E8%A3%9D，@IceGGininder）
 
+## 學校以外的機關版本（由維護者獨立開發，學校請選上面的各縣市版本）
+
+- 臺南市政府警察局（SPEED30／DocNet 簽、便簽、函範本、智慧列印、專案管制與批次作業中心）：https://github.com/lianghao02/Gongwen-Autofill-Extension（安裝與下載：https://github.com/lianghao02/Gongwen-Autofill-Extension#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B3-%E6%AD%A5%E9%A9%9F%E5%AE%89%E8%A3%9D，@lianghao02）
+
 ## 公文自動填入小幫手免費嗎？哪些學校可以直接從 Chrome 商店安裝？
 
 完全免費且採 MIT 開源授權。Chrome 線上應用程式商店版本針對桃園市公文整合資訊系統（ODIS／EDMS）以及桃園各校 XOOPS、NSS（New SiteServer）雙校網實測調校，桃園市各級學校行政組長、主任與幹事安裝後就能直接設定使用
