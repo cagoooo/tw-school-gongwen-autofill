@@ -44,7 +44,7 @@
 
 ## 學校以外的機關版本（由維護者獨立開發，學校請選上面的各縣市版本）
 
-- 臺南市政府警察局（SPEED30／DocNet 簽、便簽、函範本、智慧列印、專案管制與批次作業中心）：https://github.com/lianghao02/Gongwen-Autofill-Extension（安裝與下載：https://github.com/lianghao02/Gongwen-Autofill-Extension#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B3-%E6%AD%A5%E9%A9%9F%E5%AE%89%E8%A3%9D，@lianghao02）
+- 臺南市政府警察局（SPEED30／DocNet 簽、便簽、函範本、智慧列印、專案管制與批次作業中心）：https://github.com/lianghao02/Gongwen-Autofill-Extension（安裝與下載：https://github.com/lianghao02/Gongwen-Autofill-Extension#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B%E4%B8%8B%E8%BC%89%E5%8D%B3%E7%94%A8，@lianghao02）
 
 ## 公文自動填入小幫手免費嗎？哪些學校可以直接從 Chrome 商店安裝？
 
