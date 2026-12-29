@@ -37,15 +37,14 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
     )
     sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker', timeout=15000)
     sw.evaluate(CFG)
-    sw.evaluate("() => chrome.storage.local.set({ seenOptionsTour: true })")
     errors = []
     page = ctx.new_page()
+    # 先標記看過導覽，免得它晚一點跳出來蓋住要按的地方
+    page.add_init_script("try { localStorage.setItem('gwTourDone', '1'); } catch (e) { /* ignore */ }")
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(f"chrome-extension://{sw.url.split('/')[2]}/options.html")
     card = page.locator('#tpl-list .tpl').nth(1)
     card.wait_for(state='attached', timeout=10000)
-    page.wait_for_timeout(1200)
-    page.evaluate("() => { const o = document.querySelector('#tut-overlay'); if (o) o.classList.remove('show'); }")
 
     def msg():
         return page.locator('#msg').text_content() or ''

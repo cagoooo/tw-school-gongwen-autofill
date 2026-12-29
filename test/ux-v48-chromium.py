@@ -37,10 +37,10 @@ def main():
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(f"chrome-extension://{ext_id}/options.html", wait_until="domcontentloaded")
                 page.wait_for_selector("#help-open")
-                # Wait for first-time spotlight tour (opens at 400ms) and close it cleanly
-                page.wait_for_timeout(700)
-                if page.locator("#tut-skip").is_visible():
-                    page.click("#tut-skip")
+                # 第一次使用導覽會在設定載入後才跳出來，主機慢時會晚很多：等它真的出現再關，不要只等固定時間
+                page.locator("#tut-skip").wait_for(state="visible", timeout=15000)
+                page.click("#tut-skip")
+                page.locator("#tut-overlay").wait_for(state="hidden", timeout=5000)
 
                 # Help modal dynamic version + env check + focus trap
                 page.click("#help-open")
