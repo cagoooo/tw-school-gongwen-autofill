@@ -56,6 +56,7 @@ BROWSER = [
     [PY, 'test/multi-school-options.py'],
     [PY, 'test/new-user-onboarding.py'],
     [PY, 'test/setup-fix-options.py'],
+    [PY, 'test/co-target-options.py'],
     [PY, 'test/review-templates-options.py'],
     [PY, 'test/edms-fab-guide.py'],
     [PY, 'test/edms-overwrite-chromium.py'],

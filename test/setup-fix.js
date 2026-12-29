@@ -117,6 +117,8 @@ async function main() {
       check('清單找不到所屬單位 → 回報所屬單位那一格', !!noParent && !!noParent.gwFix && noParent.gwFix.field === 'parent' && noParent.gwFix.unit === '王小明', noParent && noParent.message);
       const noUnit = await run([{ unit: '教導處', parent: '' }]);
       check('清單找不到會辦對象 → 回報會辦對象那一格', !!noUnit && !!noUnit.gwFix && noUnit.gwFix.field === 'unit' && noUnit.gwFix.unit === '教導處', noUnit && noUnit.message);
+      const title = await run([{ unit: '王主任', parent: '' }]);
+      check('填職稱找不到 → 訊息說明不能填職稱', !!title && !!title.gwFix && title.gwFix.unit === '王主任' && /不能填職稱/.test(title.message), title && title.message);
     }
   }
   console.log(`${ed}\n  ` + results.join('\n  '));

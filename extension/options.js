@@ -314,16 +314,29 @@
       const renderCoRows = () => {
         coRows.textContent = '';
         t.coUnits.forEach((item, ci) => {
+          const tip = el('p', { class: 'co-tip', role: 'status', hidden: true });
+          // 打字途中只收起提醒，離開那一格才判斷，免得還沒打完就一直跳
+          const checkCo = (typing) => {
+            const msg = coProblem(item);
+            if (typing && msg) { tip.hidden = true; return; }
+            tip.textContent = msg ? '⚠ ' + msg : '';
+            tip.hidden = !msg;
+          };
+          // 還在同一列的兩格之間移動時，先不催另一格；填成職稱就馬上提醒
+          const leave = (e) => checkCo([uInput, pInput].includes(e.relatedTarget) && !CO_TITLE_RE.test(String(item.unit || '').replace(/\s+/g, '')));
           const uInput = el('input', {
-            type: 'text', value: item.unit || '', placeholder: '例如：人事室 或 王小明',
+            type: 'text', value: item.unit || '', placeholder: '例如：會計室 或 王小明',
             'aria-label': `範本 ${i + 1} 第 ${ci + 1} 個會辦對象`,
-            oninput: (e) => { item.unit = e.target.value; syncFirstCo(); touch(); },
+            oninput: (e) => { item.unit = e.target.value; e.target.classList.remove('bad'); syncFirstCo(); checkCo(true); touch(); },
+            onblur: leave,
           });
           const pInput = el('input', {
-            type: 'text', value: item.parent || '', placeholder: '會辦個人才填，例如：人事室',
+            type: 'text', value: item.parent || '', placeholder: '例如：會計室',
             'aria-label': `範本 ${i + 1} 第 ${ci + 1} 個會辦所屬單位`,
-            oninput: (e) => { item.parent = e.target.value; syncFirstCo(); touch(); },
+            oninput: (e) => { item.parent = e.target.value; syncFirstCo(); checkCo(true); touch(); },
+            onblur: leave,
           });
+          checkCo(false);
           const delCo = el('button', {
             type: 'button', class: 'btn sm danger', text: '刪除',
             'aria-label': `刪除第 ${ci + 1} 個會辦對象`,
@@ -336,9 +349,10 @@
             },
           });
           coRows.append(el('div', { class: 'co-row' }, [
-            field(ci === 0 ? '會辦對象' : `會辦對象 ${ci + 1}`, uInput),
-            field('所屬單位', pInput, '會辦單位時免填'),
+            field(ci === 0 ? '會辦對象' : `會辦對象 ${ci + 1}`, uInput, '單位名稱，或個人的姓名全名'),
+            field('所屬單位', pInput, '會辦個人才要填，會辦單位請空著'),
             delCo,
+            tip,
           ]));
         });
       };
@@ -376,8 +390,9 @@
       renderCoRows();
       co.append(
         el('div', { class: 'co-head' }, [
-          el('label', { class: 'chk' }, [chk, '要會辦', el('small', { text: '（勾選會自動切為「第一層決行」，可加多個會辦單位）' })]),
+          el('label', { class: 'chk' }, [chk, '要會辦', el('small', { text: '（勾選會自動切為「第一層決行」，可加多個會辦對象）' })]),
         ]),
+        el('p', { class: 'co-how', text: '要跟公文系統「會辦單位」清單上的字一樣，不能填「王主任」「出納組長」這類職稱' }),
         coRows,
         el('div', { class: 'row-act co-act' }, [addCo]),
       );
@@ -470,6 +485,24 @@
     }
     return null;
   }
+  // 會辦對象是拿整串字去比對公文系統的清單，清單上是單位名稱和姓名：填職稱、只填所屬單位都會找不到
+  const CO_TITLE_RE = /(主任|組長|校長|老師|導師|教師|幹事|護理師|助理員|管理員|工友)$/;
+  const CO_UNIT_RE = /(處|室|組|科|課|部|園|會|班|中心|館|隊|局|所|院|校)$/;
+  function coProblem(item) {
+    const unit = String(item && item.unit || '').replace(/\s+/g, '').replace(/（請改姓名）$/, '');
+    const parent = String(item && item.parent || '').trim();
+    if (!unit) return parent ? `「會辦對象」還沒填：要會辦整個單位，請把「${parent}」改填到「會辦對象」；要會辦個人，請填他的姓名全名` : '';
+    if (CO_TITLE_RE.test(unit)) return `「${unit}」看起來是職稱，公文系統的會辦清單寫的是姓名，請改填姓名全名`;
+    if (!parent && !CO_UNIT_RE.test(unit)) return `「${unit}」如果是個人，「所屬單位」也要填；如果是單位，請填清單上的完整名稱`;
+    return '';
+  }
+  function findTitleCo() {
+    for (const t of (cfg && cfg.templates) || []) {
+      const hit = normCoUnits(t).find((x) => CO_TITLE_RE.test(x.unit.replace(/\s+/g, '')));
+      if (hit) return { tpl: t.label || '未命名範本', unit: hit.unit };
+    }
+    return null;
+  }
 
   function refreshSide() {
     const curUrl = String((cfg && cfg.createUrl) || '').trim();
@@ -490,7 +523,9 @@
         coWarnText.textContent = `⚠ 「${ph.tpl}」的會辦對象還是示範字「${ph.unit}」，請改成貴校實際姓名（或取消勾選會辦），避免第一次簽辦被擋下。`;
         coWarnBox.hidden = false;
       } else {
-        coWarnBox.hidden = true;
+        const ti = findTitleCo();
+        if (ti) coWarnText.textContent = `⚠ 「${ti.tpl}」的會辦對象「${ti.unit}」看起來是職稱，公文系統的會辦清單寫的是姓名，請改填姓名全名，避免簽辦時找不到人。`;
+        coWarnBox.hidden = !ti;
       }
     }
     // 預覽：跟公文系統上的簽辦選單長得一樣
@@ -831,6 +866,17 @@
       if (!t.label) return bad(card && card.querySelector('input'), `範本 ${i + 1} 還沒有按鈕名稱`);
       if (!t.text.trim()) return bad(card && card.querySelector('textarea'), `「${t.label}」還沒有填入內容`);
     }
+    // 沒填會辦對象的列存檔時會被略過，公文就會少了會辦，所以先擋下來
+    for (let i = 0; i < cfg.templates.length; i++) {
+      const t = cfg.templates[i];
+      const list = Array.isArray(t.coUnits) ? t.coUnits : [];
+      if (!list.length || !(t.label.trim() || String(t.text || '').trim())) continue;
+      const unitOf = (x) => String(x && x.unit || '').trim();
+      const inputs = [...((cards[i] && cards[i].querySelectorAll('.co-row')) || [])].map((r) => r.querySelector('input'));
+      const half = list.findIndex((x) => !unitOf(x) && String(x && x.parent || '').trim());
+      if (half >= 0) return bad(inputs[half], `「${t.label.trim()}」的${coProblem(list[half])}`);
+      if (!list.some(unitOf)) return bad(inputs[0], `「${t.label.trim()}」勾了「要會辦」，但還沒填會辦對象。請填上，或取消勾選「要會辦」`);
+    }
     const dup = v.templates.map((t) => t.label).find((l, i, a) => a.indexOf(l) !== i);
     if (dup) return `有兩個範本都叫「${dup}」，請改成不同名稱`;
     if (v.reviewTemplates && v.reviewTemplates.on) {
@@ -986,7 +1032,7 @@
   const TOUR_STEPS = [
     { sel: '#sec-me', block: 'center', title: '1. 填寫處室、職稱與貴校網址', desc: '先選自己的處室與職稱（校網公告會自動選你當發布者），也能勾選公文清單要顯示哪些按鈕。桃園市 XOOPS 校網貼學校首頁網址（如 https://www.ltes.tyc.edu.tw）就好；NSS 校網（網址裡有 /nss/）請貼處室公告頁的整串網址！' },
     { sel: '#sec-cls', block: 'center', title: '2. 設定我的檔號與案次號（01 或 1）', desc: '填入自己處室常用的檔號（分類號）、名稱與案次號（桃園各校可能是 01 或單數字 1，遇 306 未立案會停下來提醒您改，不會重複存檔）。也可在公文系統「檔號設定」直接點選「存進我的設定」；排第一個就是預設檔號。' },
-    { sel: '#sec-tpl', block: 'start', title: '3. 客製我的擬辦範本與會辦對象', desc: '已內建常用範本可直接修改，公文清單與編輯頁會用純本機關鍵字幫你高亮推薦！有用到「出差研習」會辦時，記得把範例會辦對象改成貴校實際姓名。處室主任可以在下一區設定紫色「✍ 會辦」選單的意見。' },
+    { sel: '#sec-tpl', block: 'start', title: '3. 客製我的擬辦範本與會辦對象', desc: '已內建常用範本可直接修改，公文清單與編輯頁會用純本機關鍵字幫你高亮推薦！有用到「出差研習」會辦時，記得把範例會辦對象改成貴校實際的姓名全名（不能填職稱）。處室主任可以在下一區設定紫色「✍ 會辦」選單的意見。' },
     { sel: '#sec-io', block: 'center', title: '4. 組長／六處室主任一鍵範例與備份', desc: '已提供 5 位組長＋6 位處室主任一鍵範例，還能設定常用轉寄 Email 群組、匯出分享用設定檔（預設不含私人信箱名單）給同事匯入。' },
     { sel: '#savebar', block: 'end', title: '5. 按下「儲存並套用」就開工囉！', desc: '全部確認後按綠色「💾 儲存並套用」！之後隨時可點右上角「❓ 幫助」做一鍵環境檢查，或點「💬 使用回饋」到阿凱老師許願池回報與許願。' },
   ];
@@ -1331,7 +1377,9 @@
   if ($('#co-warn-jump')) {
     $('#co-warn-jump').addEventListener('click', () => {
       const ph = findPlaceholderCo();
-      if (ph) applyFix({ field: 'unit', tpl: ph.tpl, unit: ph.unit, msg: `請將示範字「${ph.unit}」改成貴校實際會辦對象姓名，或取消勾選「要會辦」` });
+      if (ph) { applyFix({ field: 'unit', tpl: ph.tpl, unit: ph.unit, msg: `請將示範字「${ph.unit}」改成貴校實際會辦對象姓名，或取消勾選「要會辦」` }); return; }
+      const ti = findTitleCo();
+      if (ti) applyFix({ field: 'unit', tpl: ti.tpl, unit: ti.unit, msg: `請將職稱「${ti.unit}」改成姓名全名` });
     });
   }
   if ($('#go-odis-after-save')) {

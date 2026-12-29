@@ -628,7 +628,7 @@
           node = await waitFor(() => !inPostBack(curFrame()) && (findNodeUnder(parent, unit) || findNode(unit)), 5000);
         }
       }
-      if (!node) throw needFix('單位清單裡找不到「' + unit + '」，請填清單上一模一樣的名稱（會辦個人要填全名和所屬單位）', 'unit', unit);
+      if (!node) throw needFix('單位清單裡找不到「' + unit + '」，請填清單上一模一樣的名稱（會辦個人要填姓名全名和所屬單位，不能填職稱）', 'unit', unit);
       node.select();
       await sleep(200);
       const c = curFrame();
