@@ -1096,13 +1096,13 @@
   window.__gwPaperLevel = paperLevel; // 給測試用
   function checkSendSignTarget(evn, user, job, pageLevel) {
     const allowDecision = !!(job && job.allowDecisionSend);
+    const kept = !!(job && job.fileNoKept); // 層級沒有更動時，範本寫的層級不算數
+    const curLevel = String(pageLevel || (job && !kept && job.level) || '').trim();
     if (/^退回/.test(evn)) return '傳送方式是「退回」，為安全起見請自己確認後再按確定';
     if (/^決行/.test(evn)) {
       if (job && job.reviewKind === 'co') return '傳送方式是「決行」，但這筆用的是會辦意見，為安全起見請自己確認後再按確定';
       if (/發文/.test(evn)) return '傳送方式是「' + evn + '」，為避免誤發文請自己確認後再按確定';
       if (!allowDecision) return '傳送方式是「決行」：為避免誤決行，請自己確認按確定（處室主任若常做第二層決行，可在「我的設定」勾選「允許第二層自動決行」）';
-      const kept = !!(job && job.fileNoKept); // 層級沒有更動時，範本寫的層級不算數
-      const curLevel = String(pageLevel || (job && !kept && job.level) || '').trim();
       if (kept && !curLevel) return '傳送方式是「決行」，但看不出便簽上原本的決行層級，為避免誤決行請自己確認後再按確定';
       if (curLevel && curLevel !== '第二層決行') {
         return '傳送方式是「決行」，但這份公文不是「第二層決行」（目前為「' + curLevel + '」），為避免誤決行請自己確認後再按確定';
@@ -1110,6 +1110,11 @@
       return '';
     }
     if (!/^(陳核|會辦|核稿)/.test(evn)) return '傳送方式是「' + (evn || '空白') + '」，不是陳核／會辦／核稿，請自己確認後傳送';
+    // 2026-12-29 主任回報：便簽設第二層決行，公文系統對主任預設的下一關仍是「陳核 → 校長」，外掛照預設按了確定。
+    // 傳送對象欄位帶有職稱（例：教務主任＋姓名），看得出是校長就停下；不自動改成「決行」，避免誤決行。
+    if (/^(陳核|核稿)/.test(evn) && /校長/.test(user) && /^第[二三]層決行$/.test(curLevel)) {
+      return '便簽是「' + curLevel + '」，但傳送對象是校長，已先停下、還沒送出。主任要自己決行：請把「傳送方式」改選「決行」再按確定；確實要給校長看：直接按確定就好';
+    }
     return !user ? '傳送對象是空的，請自己選好後傳送' : '';
   }
   window.__gwCheckSendSign = checkSendSignTarget; // 給測試用

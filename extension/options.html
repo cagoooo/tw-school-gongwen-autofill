@@ -338,7 +338,7 @@ a.theme-btn { text-decoration: none; display: inline-flex; align-items: center; 
           </label>
           <label class="opt-chk">
             <input type="checkbox" id="allow-decision-send">
-            <span>允許「決行」時自動傳送（<b>處室主任專用</b>，預設關閉）<small>已預設支援「陳核／會辦／核稿」自動傳送；勾選後若遇到第二層決行也會自動按確定，「退回」永遠不自動送出</small></span>
+            <span>允許「決行」時自動傳送（<b>處室主任專用</b>，預設關閉）<small>已預設支援「陳核／會辦／核稿」自動傳送；勾選後，「傳送方式」已經是「決行」而且便簽是第二層決行時，也會自動按確定。外掛不會幫您把「陳核」改成「決行」：便簽是第二層或第三層決行、對象卻是校長時，會先停下來讓您確認。「退回」永遠不自動送出</small></span>
           </label>
         </div>
         <div class="opt-box">
@@ -529,6 +529,7 @@ a.theme-btn { text-decoration: none; display: inline-flex; align-items: center; 
         </h3>
         <div id="env-check-result" hidden style="margin:6px 0 10px;padding:8px 11px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:var(--fs-xs);white-space:pre-line"></div>
         <ul>
+          <li><b>第二層決行不會再直接送到校長</b>：公文系統對主任預設的下一關常是「陳核 → 校長」，現在便簽是第二層或第三層決行、對象卻是校長時，會先停下來請您改選「決行」</li>
           <li><b>桃園各校防呆 4 合 1 強化</b>：自動從已辦公文偵測貴校案次號格式（<code>01</code> 或 <code>1</code>）並提供一鍵轉換；遇 306 紅框可直接一鍵切換案次號並儲存；全新安裝首份試跑預設不自動傳送（老用戶維持自動）；存檔改為精準等待 API 完成避免雙重存檔競態，並精準辨識空白編輯畫面給出救援指引</li>
           <li><b>不怕蓋掉已經寫好的擬辦</b>：便簽已經有不一樣的內容時，選範本會先問要不要換掉，按「取消」就完全不動、也不會送出</li>
           <li><b>📥 存檔資料夾命名可自選</b>：設定頁可自由切換「文號_精簡主旨」「發文日期_精簡主旨」「發文日期_完整主旨」「發文日期_文號_精簡主旨」，搭配公文本文加發文日期排序更清楚</li>

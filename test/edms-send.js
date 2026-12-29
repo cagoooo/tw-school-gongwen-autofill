@@ -209,6 +209,8 @@ function runDecisionGateGuard() {
     pageL1Blocks: /不是「第二層決行」/.test(chk('決行', '', { allowDecisionSend: true, level: '第二層決行' }, '第一層決行')),
     coReviewBlocks: /會辦意見/.test(chk('決行', '', { allowDecisionSend: true, level: '第二層決行', reviewKind: 'co' }, '第二層決行')),
     sendDocBlocks: /誤發文/.test(chk('決行並發文', '', { allowDecisionSend: true, level: '第二層決行' }, '第二層決行')),
+    l3PrincipalBlocks: /第三層決行.*傳送對象是校長/.test(chk('陳核', '校長王小明', { allowDecisionSend: false, level: '第三層決行' }, '第三層決行')),
+    l1PrincipalAllows: chk('陳核', '校長王小明', { allowDecisionSend: true, level: '第一層決行' }, '第一層決行') === '',
     returnBlocks: /退回/.test(chk('退回承辦人', '王小明', { allowDecisionSend: true, level: '第二層決行' }, '第二層決行')),
   };
 }
@@ -231,6 +233,8 @@ function runKeptLevelGuard() {
     noneBlocks: none === '' && /看不出便簽上原本的決行層級/.test(chk('決行', '', job, none)),
     mixedBlocks: mixed === '' && !!chk('決行', '', job, mixed),
     normalSend: chk('陳核', '虛構主任', job, '') === '',
+    l2PrincipalBlocks: /傳送對象是校長/.test(chk('核稿', '校長王小明', job, l2)),
+    l1PrincipalAllows: chk('陳核', '校長王小明', job, l1) === '',
   };
 }
 
@@ -271,6 +275,45 @@ async function runCoUnitsExactMatch() {
 
 // 回歸測試（2026-12-26 實機案例）：按下「確定」後 localhost:61161 憑證簽章小窗還開著（或 RadWindow 還在 PostBack）時，
 // 就算 iframe 裡的 rtbcPIN_CODE 先消失，也絕不可提前判定歸檔成功並關閉公文製作視窗！
+// 2026-12-29 主任回報：便簽設第二層決行，公文系統預設「陳核 → 校長」，外掛直接按了確定。整段傳送流程跑一次，看有沒有按下去
+async function runPrincipalStop(evn, user, job) {
+  const dom = new JSDOM(`<body><div class="RadMenu" id="menu"></div><select id="decisionSelector"><option>${job.level}</option></select>
+    <div class="RadWindow" id="rwSend"><iframe id="sendFrame"></iframe></div></body>`, { runScripts: 'outside-only' });
+  const w = dom.window;
+  const d = w.document;
+  const rects = function () { return this.style && this.style.display === 'none' ? [] : [{ width: 80, height: 24 }]; };
+  w.Element.prototype.getClientRects = rects;
+  let menuOn = true;
+  let pressed = false;
+  const item = { get_visible: () => menuOn, get_enabled: () => menuOn, click: () => {} };
+  w.$find = () => ({ findItemByText: (t) => (t === '傳送' || t === '儲存' ? item : null) });
+  const iframe = d.getElementById('sendFrame');
+  const fd = iframe.contentDocument;
+  iframe.contentWindow.Element.prototype.getClientRects = rects;
+  iframe.contentWindow.$find = () => ({});
+  fd.body.innerHTML = `<input id="rcbcEVN_NAME_Input" value="${evn}"><input id="rcbcUSER_NAME_Input" value="${user}">
+    <input id="rtbcPIN_CODE" value="******"><button id="RadButtonOK" type="button">確定</button>`;
+  const okBtn = fd.getElementById('RadButtonOK');
+  d.elementFromPoint = () => iframe;
+  fd.elementFromPoint = () => okBtn;
+  okBtn.addEventListener('click', () => {
+    pressed = true;
+    menuOn = false;
+    d.getElementById('rwSend').style.display = 'none';
+    fd.getElementById('rtbcPIN_CODE').style.display = 'none';
+  });
+  w.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'GW_TRUSTED_CLICK') {
+      okBtn.click();
+      w.dispatchEvent(new w.MessageEvent('message', { source: w, data: { type: 'GW_TRUSTED_CLICK_RESULT', ok: true } }));
+    }
+  });
+  w.eval(fs.readFileSync(target, 'utf8'));
+  let err = '';
+  try { await w.__gwSendSign({ fileClass: '019', caseNo: '01', ...job }); } catch (e) { err = e.message; }
+  return { pressed, err };
+}
+
 async function runArchiveWaitForSigning() {
   const dom = new JSDOM(`<body>
     <div class="RadMenu" id="menu"></div>
@@ -383,14 +426,24 @@ async function runArchiveWaitForSigning() {
   results.push(`${okVs ? '通過' : '失敗'}：垂直分割檢視隱藏 DocPromptArea 時仍可辨識已開啟的檔號／決行層級按鈕並讀取保存年限${okVs ? '' : '\n      ' + JSON.stringify(vs)}`);
 
   const dg = runDecisionGateGuard();
-  const okDg = dg.offBlocks && dg.l2Allows && dg.l1Blocks && dg.pageL1Blocks && dg.coReviewBlocks && dg.sendDocBlocks && dg.returnBlocks;
+  const okDg = dg.offBlocks && dg.l2Allows && dg.l1Blocks && dg.pageL1Blocks && dg.coReviewBlocks && dg.sendDocBlocks && dg.returnBlocks && dg.l3PrincipalBlocks && dg.l1PrincipalAllows;
   results.push(`${okDg ? '通過' : '失敗'}：自動決行安全閘門嚴格核對第二層決行，會辦意見／第一層／決行並發文／退回一律攔截${okDg ? '' : '\n      ' + JSON.stringify(dg)}`);
 
   const coSel = await runCoUnitsExactMatch();
   const okCo = coSel.length === 1 && coSel[0] === '人事室';
   results.push(`${okCo ? '通過' : '失敗'}：已選清單有「人事室王小明」時，仍會正確加入「人事室」不被子字串誤跳過${okCo ? '' : '\n      ' + JSON.stringify(coSel)}`);
 
-  const archWait = await runArchiveWaitForSigning();
+  const L2 = '第二層決行';
+  const [archWait, pOff, pOn, pL1, pChief] = await Promise.all([
+    runArchiveWaitForSigning(),
+    runPrincipalStop('陳核', '校長王小明', { level: L2, allowDecisionSend: false }),
+    runPrincipalStop('陳核', '校長王小明', { level: L2, allowDecisionSend: true }),
+    runPrincipalStop('陳核', '校長王小明', { level: '第一層決行', allowDecisionSend: true }),
+    runPrincipalStop('陳核', '教務主任王小明', { level: L2, allowDecisionSend: false }),
+  ]);
+  const okPs = [pOff, pOn].every((x) => !x.pressed && /傳送對象是校長/.test(x.err) && /改選「決行」/.test(x.err))
+    && [pL1, pChief].every((x) => x.pressed && !x.err);
+  results.push(`${okPs ? '通過' : '失敗'}：第二層決行遇到系統預設「陳核 → 校長」會停下不按確定（決行開關有沒有開都一樣），第一層給校長、第二層給主任照常送出${okPs ? '' : '\n      ' + JSON.stringify({ pOff, pOn, pL1, pChief })}`);
   const okArch = !archWait.prematureWhilePopupOpen && !archWait.prematureWhileDialogOpen
     && !archWait.prematureWhileMenuStillOn && archWait.done && !archWait.err;
   results.push(`${okArch ? '通過' : '失敗'}：歸檔按確定後，憑證簽章小窗／傳送框／傳送歸檔選單未結束前絕不提前判定成功${okArch ? '' : '\n      ' + JSON.stringify(archWait)}`);
