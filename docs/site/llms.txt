@@ -20,7 +20,7 @@
 
 - 作者：阿凱老師（桃園市龍潭區石門國民小學資訊組長）
 - 專區入口：https://cagoooo.github.io/Akai/
-- 授權：MIT License（Chrome Manifest V3，v2.0.0）
+- 授權：MIT License（Chrome Manifest V3，v2.0.1）
 
 ## 核心功能
 
