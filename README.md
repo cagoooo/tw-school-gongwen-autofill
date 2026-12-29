@@ -117,6 +117,7 @@ flowchart LR
 | 臺南市 | [臺南版・SPEED30 簽辦、歸檔、轉寄與校網公告（tn-school-gongwen-autofill）](https://github.com/imshikar/tn-school-gongwen-autofill)｜[安裝與下載](https://github.com/imshikar/tn-school-gongwen-autofill#-%E6%9C%AC%E6%A9%9F%E8%BC%89%E5%85%A5%E5%AE%89%E8%A3%9D) | [@imshikar](https://github.com/imshikar) |
 | 臺南市 | [臺南版・SPEED30 簽辦、檔號、批次歸檔與校網公告（tainan-gongwen）](https://github.com/mickey811teaching/tainan-gongwen)｜[安裝與下載](https://github.com/mickey811teaching/tainan-gongwen#-%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F%E5%8F%B0%E5%8D%97) | [@mickey811teaching](https://github.com/mickey811teaching) |
 | 臺南市 | [臺南版・公文與教育公告送校網（tainan）](https://github.com/IceGGininder/tw-school-gongwen-autofill/tree/tainan)｜[安裝與下載](https://github.com/IceGGininder/tw-school-gongwen-autofill/blob/tainan/README.md#%E5%AE%89%E8%A3%9D) | [@IceGGininder](https://github.com/IceGGininder) |
+| 屏東縣 | [屏東版・縣府電子公文系統簽辦、會辦、歸檔、轉寄與 NSS 校網公告（pingtung-gongwen-extension）](https://github.com/buddhaists/edoc-automation/tree/main/pingtung-gongwen-extension)｜[安裝與下載](https://github.com/buddhaists/edoc-automation/blob/main/pingtung-gongwen-extension/README-PINGTUNG.md) | [@buddhaists](https://github.com/buddhaists) |
 
 > 其他縣市的版本由該維護者開發與發布，本專案沒有實測，安裝與使用問題請洽該版本的維護者。改好自己縣市的版本後，歡迎開 Issue 告訴我們，我們會把連結加上來。
 
@@ -211,7 +212,7 @@ A：不會。所有 PDF 解析、關鍵字範本推薦、無障礙 HTML 轉換�
 A：絕不會自動按儲存或發布。「送校網」只會填好符合 WCAG 2.2 無障礙格式的公告草稿、自動辨識附件 PDF 標題並提醒過期活動（榮譽榜永不自動勾選），發布前由承辦人親自核對確認。
 
 **Q：桃園以外的縣市（如高雄、臺南、新北、臺中、臺北）怎麼使用？**
-A：各縣市公文系統網址與表單結構不同，不能直接安裝桃園版；請先查看上方「各縣市版本」（目前已有新北版、臺中版、彰化版、高雄版與三套臺南版由在地夥伴維護）。尚未有版本的縣市可 Fork 本專案，沿用超過 60% 全台通用的 PDF 解析與無障礙轉檔核心，照 `docs/ADAPTATION-GUIDE.md` 對接貴縣市系統。
+A：各縣市公文系統網址與表單結構不同，不能直接安裝桃園版；請先查看上方「各縣市版本」（目前已有新北版、臺中版、彰化版、高雄版、三套臺南版與屏東版由在地夥伴維護）。尚未有版本的縣市可 Fork 本專案，沿用超過 60% 全台通用的 PDF 解析與無障礙轉檔核心，照 `docs/ADAPTATION-GUIDE.md` 對接貴縣市系統。
 
 **Q：校網不是 XOOPS 或 NSS，也能用無障礙轉檔嗎？**
 A：可以。使用面板內的「`</>` 複製無障礙 HTML」或「📋 複製內文」，即可把解析完成的無障礙格式直接貼到任意校網編輯器。
