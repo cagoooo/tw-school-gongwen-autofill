@@ -110,11 +110,11 @@ flowchart LR
 | 縣市 | 版本 | 維護者 |
 |---|---|---|
 | 桃園市 | 本專案 | 阿凱老師 |
-| 新北市 | [新北版・公務雲 SPEED 簽辦、會辦與 RPage 校網（ntpc-gongwen-autofill）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill)｜[安裝與下載](https://github.com/waibaba-fifi/ntpc-gongwen-autofill#%E5%AE%89%E8%A3%9D%E8%88%87%E8%A8%AD%E5%AE%9A) | [@waibaba-fifi](https://github.com/waibaba-fifi) |
+| 新北市 | [新北版・公務雲 SPEED 簽辦、會辦、判存、Gmail 與 RPage 校網（ntpc-gongwen-autofill）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill)｜[安裝與下載](https://github.com/waibaba-fifi/ntpc-gongwen-autofill#%E5%AE%89%E8%A3%9D%E8%88%87%E8%A8%AD%E5%AE%9A) | [@waibaba-fifi](https://github.com/waibaba-fifi) |
 | 臺中市 | [臺中版・ODIS／EDMS 簽辦、會辦、歸檔與校務系統公告（taichung）](https://github.com/jung915st/tw-school-gongwen-autofill/tree/taichung)｜[安裝與下載](https://github.com/jung915st/tw-school-gongwen-autofill/blob/taichung/taichung/README.md) | [@jung915st](https://github.com/jung915st) |
-| 彰化縣 | [彰化版・ODIS／EDMS 簽辦、轉寄、校網公告與教育處公告簽收（changhua）](https://github.com/hspsICT/tw-school-gongwen-autofill/tree/changhua)｜[安裝與下載](https://github.com/hspsICT/tw-school-gongwen-autofill/blob/changhua/changhua/README.md) | [@hspsICT](https://github.com/hspsICT) |
-| 高雄市 | [高雄版（feat/kaohsiung）](https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung)｜[安裝與下載](https://github.com/sj115566/tw-school-gongwen-autofill/blob/feat/kaohsiung/docs/KAOHSIUNG-INSTALL.md) | [@sj115566](https://github.com/sj115566) |
-| 臺南市 | [臺南版・SPEED30 簽辦與批次歸檔（tn-school-gongwen-autofill）](https://github.com/imshikar/tn-school-gongwen-autofill)｜[安裝與下載](https://github.com/imshikar/tn-school-gongwen-autofill#-%E6%9C%AC%E6%A9%9F%E8%BC%89%E5%85%A5%E5%AE%89%E8%A3%9D) | [@imshikar](https://github.com/imshikar) |
+| 彰化縣 | [彰化版・ODIS／EDMS 簽辦、會辦、歸檔、轉寄、校網公告與教育處公告轉校網（changhua）](https://github.com/hspsICT/tw-school-gongwen-autofill/tree/changhua)｜[安裝與下載](https://github.com/hspsICT/tw-school-gongwen-autofill/blob/changhua/changhua/README.md) | [@hspsICT](https://github.com/hspsICT) |
+| 高雄市 | [高雄版・第三代公文系統簽辦、核稿會辦意見、批次存查與 SWeb 校網（feat/kaohsiung）](https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung)｜[安裝與下載](https://github.com/sj115566/tw-school-gongwen-autofill/blob/feat/kaohsiung/docs/KAOHSIUNG-INSTALL.md) | [@sj115566](https://github.com/sj115566) |
+| 臺南市 | [臺南版・SPEED30 簽辦、歸檔、轉寄與校網公告（tn-school-gongwen-autofill）](https://github.com/imshikar/tn-school-gongwen-autofill)｜[安裝與下載](https://github.com/imshikar/tn-school-gongwen-autofill#-%E6%9C%AC%E6%A9%9F%E8%BC%89%E5%85%A5%E5%AE%89%E8%A3%9D) | [@imshikar](https://github.com/imshikar) |
 | 臺南市 | [臺南版・SPEED30 簽辦、檔號、批次歸檔與校網公告（tainan-gongwen）](https://github.com/mickey811teaching/tainan-gongwen)｜[安裝與下載](https://github.com/mickey811teaching/tainan-gongwen#-%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F%E5%8F%B0%E5%8D%97) | [@mickey811teaching](https://github.com/mickey811teaching) |
 | 臺南市 | [臺南版・公文與教育公告送校網（tainan）](https://github.com/IceGGininder/tw-school-gongwen-autofill/tree/tainan)｜[安裝與下載](https://github.com/IceGGininder/tw-school-gongwen-autofill/blob/tainan/README.md#%E5%AE%89%E8%A3%9D) | [@IceGGininder](https://github.com/IceGGininder) |
 
