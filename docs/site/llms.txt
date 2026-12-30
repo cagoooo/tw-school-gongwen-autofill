@@ -38,7 +38,7 @@
 - 彰化縣（ODIS／EDMS 簽辦、會辦、歸檔、轉寄、校網公告與教育處公告轉校網）：https://github.com/hspsICT/tw-school-gongwen-autofill/tree/changhua（安裝與下載：https://github.com/hspsICT/tw-school-gongwen-autofill/blob/changhua/changhua/README.md，@hspsICT）
 - 高雄市（第三代公文系統簽辦、核稿會辦意見、批次存查與 SWeb 校網）：https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung（安裝與下載：https://github.com/sj115566/tw-school-gongwen-autofill/blob/feat/kaohsiung/docs/KAOHSIUNG-INSTALL.md，@sj115566）
 - 臺南市（SPEED30 簽辦、歸檔、轉寄與校網公告）：https://github.com/imshikar/tn-school-gongwen-autofill（安裝與下載：https://github.com/imshikar/tn-school-gongwen-autofill#-%E6%9C%AC%E6%A9%9F%E8%BC%89%E5%85%A5%E5%AE%89%E8%A3%9D，@imshikar）
-- 臺南市（SPEED30 簽辦、檔號、批次歸檔與校網公告）：https://github.com/mickey811teaching/tainan-gongwen（安裝與下載：https://github.com/mickey811teaching/tainan-gongwen#-%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F%E5%8F%B0%E5%8D%97，@mickey811teaching）
+- 臺南市（SPEED30 一鍵簽辦並傳到下一關、檔號、批次歸檔、校網公告與教育公告轉校網）：https://github.com/mickey811teaching/tainan-gongwen（安裝與下載：https://github.com/mickey811teaching/tainan-gongwen#-%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F%E5%8F%B0%E5%8D%97，@mickey811teaching）
 - 臺南市（公文與教育公告送校網）：https://github.com/IceGGininder/tw-school-gongwen-autofill/tree/tainan（安裝與下載：https://github.com/IceGGininder/tw-school-gongwen-autofill/blob/tainan/README.md#%E5%AE%89%E8%A3%9D，@IceGGininder）
 - 屏東縣（縣府電子公文系統簽辦、會辦、歸檔、轉寄與 NSS 校網公告）：https://github.com/buddhaists/edoc-automation/tree/main/pingtung-gongwen-extension（安裝與下載：https://github.com/buddhaists/edoc-automation/blob/main/pingtung-gongwen-extension/README-PINGTUNG.md，@buddhaists）
 
