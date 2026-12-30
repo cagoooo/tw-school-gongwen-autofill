@@ -1782,6 +1782,7 @@
     // 會辦只填意見，沒設定常用檔號也能用；主辦簽辦一定要有檔號
     const ready = isReview ? T.length > 0 : (!!globalThis.GW_CONFIGURED && baseT.length && C.length);
     const rec = ready && globalThis.GW_RECOMMEND_TEMPLATE ? globalThis.GW_RECOMMEND_TEMPLATE(T, meta.subject) : null;
+    const nextTop = again || ready; // 範本多時排在下面要捲動才看得到；還沒填過設定的老師，先看到「請先填寫」
     const m = doc.createElement('div');
     m.className = 'gw-signmenu';
     m.setAttribute('role', 'dialog');
@@ -1789,7 +1790,7 @@
     // 會辦對象是個人（有所屬單位）時，選單只顯示單位，不把姓名直接寫在畫面上（2026-11-15 使用者要求）
     const coTag = (t) => (globalThis.GW_CO_SUMMARY ? globalThis.GW_CO_SUMMARY(t) : (t.coUnit ? '＋會辦' + (t.coUnitParent || t.coUnit) : ''));
     m.innerHTML = `<div class="gw-sm-h">${again ? '↩' : '✍'} ${esc(docNo)} ${isReview ? '會辦／核稿意見' : again ? '續辦' : '簽辦（自動填便簽）'}</div>
-      ${again ? `${nextBtn}<div class="gw-sm-g">被退回要修改，才重新選範本</div>` : ''}
+      ${nextTop ? nextBtn : ''}${again ? '<div class="gw-sm-g">被退回要修改，才重新選範本</div>' : ''}
       ${ready ? `${rec ? `<div class="gw-rec-note">✨ 本機推薦「<b>${esc(rec.label)}</b>」（${esc(rec.reason)}）</div>` : ''}
       <div class="gw-sm-casewarn-slot"></div>
       <label class="gw-sm-auto"><input type="checkbox" name="gw-auto" ${isReview ? '' : 'checked'}> 填好後自動傳送（陳核／會辦／核稿${globalThis.GW_ALLOW_DECISION_SEND ? '／決行' : ''}）</label>
@@ -1800,7 +1801,7 @@
       <button type="button" class="gw-sm-tpl gw-sm-setup"><small>⚙ 修改${isReview ? '會辦／核稿意見' : '我的範本'}與檔號（遇 306 未立案點這裡改）${EXT_VER ? '・v' + EXT_VER : ''}</small></button>`
     : `<p class="gw-sm-auto">第一次使用，請先填寫自己的常用擬辦內容和檔號。</p>
       <button type="button" class="gw-sm-tpl gw-sm-setup">⚙ 填寫我的設定<small>只要填一次</small></button>`}
-      ${again ? '' : nextBtn}
+      ${nextTop ? '' : nextBtn}
       <button type="button" class="gw-sm-x" aria-label="關閉">✕</button>`;
     let firstSignGuardActive = false;
     let autoTouched = false;

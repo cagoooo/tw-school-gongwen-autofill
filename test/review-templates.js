@@ -92,10 +92,10 @@ async function main() {
     await v.pick('知悉');
     check('用紫色選單不會改到主辦「自動傳送」記住的選擇', !!v.saved.pendingSign && !('signAutoSend' in v.saved), JSON.stringify(v.saved.signAutoSend));
     // 會辦回來的公文（2026-12-31）：主辦選單多一顆「直接往下送」，只打開傳送視窗、不帶範本內容
-    const next = r.d.querySelector('.gw-signmenu') || null;
     const f = await menu({ ...base, reviewTemplates: mine }, '主辦', { gwSignSuccessCount: 1 });
     const kids = (x) => [...x.m.querySelectorAll('.gw-sm-next, .gw-sm-tpl[data-i]')].map((b) => (b.classList.contains('gw-sm-next') ? '往下送' : '範本'));
-    check('主辦：第一次簽辦的公文 → 按鈕還是「✍ 簽辦」，「直接往下送」排在範本後面', f.btnText === '✍ 簽辦' && same(kids(f), ['範本', '往下送']), JSON.stringify([f.btnText, kids(f), !!next]));
+    check('主辦：第一次簽辦的公文 → 按鈕還是「✍ 簽辦」，「直接往下送」排在最上面，範本多也不用捲動', f.btnText === '✍ 簽辦' && same(kids(f), ['往下送', '範本']) && !!f.m.querySelector('.gw-sm-h + .gw-sm-next'), JSON.stringify([f.btnText, kids(f)]));
+    check('主辦：第一次簽辦的公文 → 「直接往下送」不搶眼，游標停在第一個範本', !f.m.querySelector('.gw-sm-next.main') && f.d.activeElement === f.m.querySelector('.gw-sm-tpl[data-i]'), f.d.activeElement && f.d.activeElement.className);
     f.m.querySelector('.gw-sm-next') && f.m.querySelector('.gw-sm-next').click();
     await sleep(50);
     const nx = f.saved.pendingSign;
