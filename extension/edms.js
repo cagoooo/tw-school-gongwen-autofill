@@ -914,6 +914,7 @@
   let signSending = false; // 這次簽辦要自動傳送：允許代按一次「確定」
   let jobDocNo = ''; // 送出後畫面會變成空白首頁、讀不到文號，所以開工時先記下來
   let jobLabel = ''; // 出錯時要告訴設定頁是哪一個範本
+  let jobReview = false; // 會辦／核稿意見，不是自己主辦的公文
   function openFix(fix) {
     try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS', fix }); } catch (e) { /* 擴充功能剛更新 */ }
   }
@@ -922,6 +923,7 @@
     running = true;
     hideGuide(false);
     jobLabel = job.label || '';
+    jobReview = !!job.review;
     jobDocNo = job.docNo || pageDocNo();
     signSending = !!job.autoSend;
     if (signSending) {
@@ -929,9 +931,40 @@
     }
     // 安全護欄：不再寫入重載後盲目自動補存的 pendingSendOnly（避免存檔異常重載時連撞公文系統後端）
     try { chrome.storage.local.remove('pendingSendOnly'); } catch (e) { /* ignore */ }
-    say(job.sendOnly ? '便簽已存檔，接著自動傳送…' : `填入中：${job.label}（${job.review ? '便簽已有檔號就不更動' : `${job.fileClass ? `檔號 ${job.fileClass}/${job.caseNo}、` : ''}${job.level}`}）${job.autoSend ? '，填好後自動傳送' : ''}…`, false, 0);
+    say(job.resend ? '正在打開傳送視窗，便簽不會更動…' : job.sendOnly ? '便簽已存檔，接著自動傳送…' : `填入中：${job.label}（${job.review ? '便簽已有檔號就不更動' : `${job.fileClass ? `檔號 ${job.fileClass}/${job.caseNo}、` : ''}${job.level}`}）${job.autoSend ? '，填好後自動傳送' : ''}…`, false, 0);
     window.postMessage({ type: 'GW_SIGN_FILL', job }, '*');
   }
+  // 記下主辦公文送出過（只存在這台電腦、只有文號）：會辦完或被退回又出現在主辦清單時，按鈕才會換成「↩ 續辦」
+  const SENT_KEEP = 180 * 24 * 60 * 60 * 1000;
+  async function rememberSent(docNo) {
+    if (!/^\d{10}$/.test(docNo || '')) return;
+    try {
+      const old = (await chrome.storage.local.get('gwSentDocs')).gwSentDocs || {};
+      const now = Date.now();
+      const keep = Object.entries(old).filter(([no, ts]) => no !== docNo && now - Number(ts) < SENT_KEEP)
+        .sort((a, b) => b[1] - a[1]).slice(0, 299);
+      await chrome.storage.local.set({ gwSentDocs: Object.fromEntries([...keep, [docNo, now]]) });
+    } catch (e) { /* 擴充功能剛更新 */ }
+  }
+  // 「直接往下送」的結果：視窗開好就交給老師，這裡不代按確定
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_RESEND_DONE') return;
+    running = false;
+    const { ok, evn, user, msg } = ev.data;
+    if (ok) {
+      const co = /^會辦/.test(evn || '') ? '\n⚠ 公文系統預設又要送會辦，會辦已經完成的話，請把傳送方式改選「陳核」' : '';
+      say(`📤 傳送視窗開好了，還沒送出。目前是「${evn || '（空白）'} → ${user || '（空白）'}」，看過沒問題再按「確定」${co}`, false, 0);
+    } else {
+      say(`✗ 沒有打開傳送：${msg}${buildHelpHint(msg, [])}`, true, 0, [
+        { label: '✍ 改用範本簽辦', onClick: () => { toast.classList.remove('show'); setPanelOpen(true); } },
+        ...diagActions({ place: 'sign', msg, step: '傳送', done: [] }),
+        WISH_ACTION,
+      ]);
+    }
+    // 清單那一列只寫進度，不寫對象姓名
+    const note = ok ? '📤 傳送視窗開好了，請到公文製作視窗看過再按「確定」' : `✗ 沒有打開傳送：${msg}`;
+    try { chrome.storage.local.set({ lastSign: { docNo: jobDocNo || pageDocNo(), ok: !!ok, sent: false, msg: note, ts: Date.now() } }); } catch (e) { /* ignore */ }
+  });
   // 針對不同卡關點給各校組長聽得懂的「原因＋下一步怎麼做」指引與快速救援按鈕
   function buildHelpHint(rawMsg, steps) {
     const m = String(rawMsg || '');
@@ -1018,6 +1051,7 @@
       }
     }
     try { chrome.storage.local.set({ lastSign: { docNo: jobDocNo || pageDocNo(), ok: !!ev.data.ok, sent, msg, ts: Date.now() } }); } catch (e) { /* ignore */ }
+    if (sent && !jobReview) rememberSent(jobDocNo || pageDocNo());
     if (sent) closeEditorSoon();
   });
 

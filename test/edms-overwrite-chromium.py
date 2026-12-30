@@ -37,6 +37,7 @@ PAGE = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title
 <ol id="檔號"><li data-bullet="保存年限：">%(keep)s</li></ol>
 <div><select id="decisionSelector"><option>第二層決行</option></select><span class="ui-selectmenu-button">第二層決行</span></div>
 <div id="paper">%(paper)s</div>
+%(flow)s
 <script>
   window.log = { file: 0, save: 0, send: 0 };
   window.levelClicks = 0;
@@ -49,9 +50,17 @@ PAGE = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title
     createRange: () => ({ moveToElementEditEnd() {}, select() {} }),
   };
   window.CKEDITOR = { instances: { editor1: editor } };
-  window.$find = (id) => id === 'menu' && { findItemByText: (t) => ({
+  window.$find = (id) => id === 'menu' && { findItemByText: (t) => (t !== '儲存' && t !== '傳送' ? null : {
     get_visible: () => true, get_enabled: () => true,
-    click() { if (t === '儲存') log.save += 1; if (t === '傳送') log.send += 1; } }) };
+    click() { if (t === '儲存') log.save += 1; if (t === '傳送') { log.send += 1; if (window.sendTo) openSendWin(); } } }) };
+  // 模擬「線上簽核傳送」視窗：方式和對象由公文系統帶入，記下「確定」有沒有被按
+  window.okPressed = 0;
+  const openSendWin = () => {
+    const f = document.createElement('iframe');
+    f.srcdoc = `<input id="rcbcEVN_NAME_Input" value="${window.sendTo[0]}"><input id="rcbcUSER_NAME_Input" value="${window.sendTo[1]}">`
+      + '<input id="rtbcPIN_CODE" value="******"><button id="RadButtonOK" onclick="parent.okPressed += 1">確定</button><script>window.$find = () => ({});<\\/script>';
+    document.body.appendChild(f);
+  };
   document.getElementById('b-sign').addEventListener('click', () => { document.getElementById('side').hidden = false; });
   // 模擬承辦人的檔號比較晚才載入：開始填便簽之後才出現
   window.addEventListener('message', (ev) => {
@@ -100,6 +109,8 @@ HAND_IN = """(job) => {
 }"""
 STATE = """() => ({
   paper: document.getElementById('paper').innerText.replace(/\\s+/g, ' ').trim(),
+  ok: window.okPressed,
+  sent: Object.keys(window.__store.gwSentDocs || {}),
   log: window.log,
   level: window.levelClicks,
   sign: (window.__signs || [])[0] || null,
@@ -118,7 +129,20 @@ REVIEW2 = {'label': '配合辦理', 'text': '配合辦理。', 'review': True, '
 MULTI = {'label': '出差研習', 'text': '擬：\n1.職將報名參加研習\n2.敬會人事主任'}
 
 
-async def case(browser, paper, jobs, accept=True, side='', late='', keep='', late_keep='', between=''):
+RESEND = {'label': '直接往下送', 'resend': True, 'fileClass': '', 'level': ''}
+
+
+def flow(*times):
+    # 右下角的簽核意見：每個人一個名字、一筆時間、一則意見（照 2026-12-31 畫面，姓名虛構）
+    return '<ul class="RadTreeView">' + ''.join(
+        f'<li><div><span class="rtIn">處室{i}王小明</span></div><ul><li><div><img alt=""><span class="rtIn">{t}</span></div></li><li><div><span class="rtIn">知悉</span></div></li></ul></li>'
+        for i, t in enumerate(times, 1)) + '</ul>'
+
+
+BACK = flow('115/12/29 13:34', '115/12/29 13:39', '115/12/29 15:14')
+
+
+async def case(browser, paper, jobs, accept=True, side='', late='', keep='', late_keep='', between='', tree='', send_to=None):
     """依序交接 jobs；回傳每一件的（詢問內容, 結束狀態）"""
     page = await browser.new_page()
     asked = []
@@ -128,8 +152,10 @@ async def case(browser, paper, jobs, accept=True, side='', late='', keep='', lat
         await (d.accept() if accept else d.dismiss())
 
     page.on('dialog', on_dialog)
-    await page.set_content(PAGE % {'side': side, 'paper': paper, 'keep': keep})
+    await page.set_content(PAGE % {'side': side, 'paper': paper, 'keep': keep, 'flow': tree})
     await page.evaluate(STUB)
+    if send_to:
+        await page.evaluate('(t) => { window.sendTo = t; }', send_to)
     if late:
         await page.evaluate('(t) => { window.lateText = t; }', late)
     if late_keep:
@@ -147,8 +173,17 @@ async def case(browser, paper, jobs, accept=True, side='', late='', keep='', lat
         out.append((asked[n:], await page.evaluate(STATE)))
         if between:
             await page.evaluate(between)
+            out[-1][1]['sentAfter'] = await page.evaluate('() => window.__sentAfter || null')
     await page.close()
     return out
+
+
+# 模擬「已經自動送出」的回報，再讀一次記錄
+SENT_MSG = """async () => {
+  window.postMessage({ type: 'GW_SIGN_DONE', ok: true, msg: '陳核 → 校長', steps: ['便簽', '檔號', '決行層級', '內容', '傳送'] }, '*');
+  await new Promise((r) => setTimeout(r, 300));
+  window.__sentAfter = Object.keys(window.__store.gwSentDocs || {});
+}"""
 
 
 async def main():
@@ -176,6 +211,17 @@ async def main():
             'mainkeep': case(browser, para('&nbsp;'), [SIMPLE], keep='10'),
             'nocls': case(browser, para('&nbsp;'), [{**SIMPLE, 'fileClass': ''}]),
             'late': case(browser, para('&nbsp;'), [SIMPLE], accept=False, late=HAND),
+            'backno': case(browser, para('擬存參'), [{**SIMPLE, 'autoSend': True}], accept=False, tree=BACK),
+            'backyes': case(browser, para(HAND), [SIMPLE], tree=BACK),
+            'again': case(browser, para('擬存參'), [{**SIMPLE, 'again': True}], accept=False),
+            'one': case(browser, para('擬存參'), [SIMPLE], tree=flow('115/12/29 13:34')),
+            'rvback': case(browser, para('擬存參'), [{'label': '擬存參', 'text': '擬存參', 'review': True, 'fileClass': ''}], tree=BACK, keep='10'),
+            'next': case(browser, para(HAND), [RESEND], tree=BACK, send_to=['陳核', '校長王小明']),
+            'nextco': case(browser, para(HAND), [RESEND], send_to=['會辦', '總務處王小明']),
+            'nextblank': case(browser, para('&nbsp;'), [RESEND], send_to=['陳核', '校長王小明']),
+            'nextfail': case(browser, para(HAND), [RESEND]),
+            'sent': case(browser, para('&nbsp;'), [SIMPLE], between=SENT_MSG),
+            'rvsent': case(browser, para('&nbsp;'), [REVIEW], between=SENT_MSG),
         }
         done = dict(zip(jobs, await asyncio.gather(*jobs.values())))
         await browser.close()
@@ -230,6 +276,32 @@ async def main():
     check('有設定檔號的會辦 → 跟以前一樣填檔號', s['log']['file'] == 1 and s['paper'] == '敬悉。' and s['guard'], s)
     asked, s = done['nocls'][0]
     check('主辦簽辦沒有檔號 → 還是擋下來', s['paper'] == '' and s['log']['file'] == 0 and s['err'] and s['sign']['ok'] is False, s)
+
+    # 會辦回來的公文（2026-12-31）
+    zero = {'file': 0, 'save': 0, 'send': 0}
+    asked, s = done['backno'][0]
+    check('已有兩人以上簽過 → 就算範本跟原本一樣也要先問，並說明會辦完成按「取消」', len(asked) == 1 and '會辦完成' in asked[0] and '取消' in asked[0] and '擬存參' in asked[0], asked)
+    check('會辦回來按「取消」→ 內容、檔號、決行層級都沒動，也沒有送出', s['paper'] == '擬存參' and s['log'] == zero and s['level'] == 0 and '已取消' in s['toast'] and not s['err'], s)
+    asked, s = done['backyes'][0]
+    check('被退回要改，按「確定」→ 只問一次就換成範本', len(asked) == 1 and s['paper'] == '擬存參' and s['sign'] and s['sign']['ok'] is True, [asked, s])
+    asked, s = done['again'][0]
+    check('清單標記送出過，頁面讀不到簽核意見 → 還是會先問', len(asked) == 1 and s['log'] == zero, [asked, s])
+    asked, s = done['one'][0]
+    check('只有自己一筆時間 → 不多問', not asked and s['sign'] and s['sign']['ok'] is True, [asked, s])
+    asked, s = done['rvback'][0]
+    check('受會／會核本來就有別人簽過 → 不多問', not asked and s['sign'] and s['sign']['ok'] is True, [asked, s])
+    asked, s = done['next'][0]
+    check('直接往下送 → 只打開傳送視窗，便簽、檔號都沒動', not asked and s['paper'] == HAND and s['log'] == {'file': 0, 'save': 0, 'send': 1} and s['level'] == 0, [asked, s])
+    check('直接往下送 → 不會代按「確定」，並寫出目前的傳送方式和對象', s['ok'] == 0 and '還沒送出' in s['toast'] and '陳核 → 校長王小明' in s['toast'] and not s['err'], s)
+    check('直接往下送 → 清單不會顯示已送出，也不寫出對象姓名', s['sign'] and s['sign']['sent'] is False and '王小明' not in s['sign']['msg'] and not s['sent'], s['sign'])
+    asked, s = done['nextco'][0]
+    check('公文系統預設又是會辦 → 提醒改選「陳核」', s['ok'] == 0 and '改選「陳核」' in s['toast'], s)
+    asked, s = done['nextblank'][0]
+    check('便簽還是空的 → 不打開傳送，請老師先簽辦', s['log'] == zero and s['err'] and '還沒簽辦過' in s['toast'], s)
+    asked, s = done['nextfail'][0]
+    check('傳送視窗沒開出來 → 顯示原因，不當成完成', s['err'] and '沒有開出來' in s['toast'] and s['sign']['ok'] is False, s)
+    check('主辦公文送出後 → 記下文號，回來時清單才認得', done['sent'][0][1]['sentAfter'] == ['1150007509'], done['sent'][0][1])
+    check('會辦意見送出 → 不記（受會公文不會回到主辦清單）', done['rvsent'][0][1]['sentAfter'] == [], done['rvsent'][0][1])
 
     print('\n'.join(t for _, t in results))
     sys.exit(0 if all(ok for ok, _ in results) else 1)

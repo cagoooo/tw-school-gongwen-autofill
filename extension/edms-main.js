@@ -710,6 +710,36 @@
     throw Object.assign(new Error('已取消：便簽原本的內容沒有改動，也沒有送出' + (steps.includes('決行層級') ? `（${steps.includes('檔號') ? '檔號和' : ''}決行層級已經換成範本的設定，請核對）` : '')), { gwCancelled: true });
   }
 
+  // 右下角「簽核意見」每個人簽過都會留一筆時間（例：115/12/29 13:34），兩筆以上就是已經送出去跑過流程。
+  // 只認整格文字就是時間的那一格，來文內文裡的日期不算（2026-12-31 會辦完回到承辦人手上的公文）
+  const SIGN_TIME = /^\d{3}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?$/;
+  function signedCount() {
+    const docs = [document];
+    for (let i = 0; i < window.frames.length; i++) {
+      try { docs.push(window.frames[i].document); } catch (e) { /* 跨網域略過 */ }
+    }
+    const isTime = (e) => SIGN_TIME.test((e.textContent || '').trim());
+    let n = 0;
+    for (const d of docs) {
+      for (const e of d.querySelectorAll('span, a, div, li, td')) {
+        if (isTime(e) && ![...e.children].some(isTime)) n++;
+      }
+    }
+    return n;
+  }
+  // 會辦回來（或被退回）的公文再套範本：就算範本跟原本一樣也要先問，不然會重設會辦、再送一次
+  function confirmAgain(job) {
+    const old = signText();
+    const co = (Array.isArray(job.coUnits) && job.coUnits.length) || job.coUnit;
+    const yes = window.confirm('這份公文已經送出去簽核過，現在又回到您手上'
+      + (old ? '，便簽寫著：\n「' + (old.length > 60 ? old.slice(0, 60) + '…' : old) + '」' : '')
+      + '\n\n● 會辦完成了：請按「取消」，便簽不用重寫，按上方「傳送」往下送就好'
+      + '\n● 被退回要修改：按「確定」，會用範本「' + (job.label || '範本') + '」換掉原本的內容'
+      + (co ? '，並重新設定會辦單位' : '') + (job.autoSend ? '，接著自動傳送' : ''));
+    if (yes) return old;
+    throw Object.assign(new Error('已取消：便簽原本的內容沒有改動，也沒有送出。會辦完成的話，按上方「傳送」往下送就好'), { gwCancelled: true });
+  }
+
   // 4. 內容：便簽的「不分段有項次」段落
   async function setContent(text) {
     const e = window.CKEDITOR && window.CKEDITOR.instances && window.CKEDITOR.instances.editor1;
@@ -799,7 +829,8 @@
 
   // 「線上簽核傳送」共用流程：等選單就緒 → 開視窗（沒開出時補點一次）→ 核對 → 自動按確定（真實點擊）→ 等視窗關掉
   // check(evn, user) 回傳錯誤訊息字串（不對就停），或空字串（可以送）
-  async function sendNext(menuText, check, note) {
+  // openOnly：只打開視窗、讀出目前的方式和對象就交給老師，不核對也不代按確定
+  async function sendNext(menuText, check, note, openOnly = false) {
     // 2026-12-15：決行模式剛開啟時，readyState 雖為 complete，但 RadMenu 與 ASP.NET PostBack 常還沒就緒，
     // 太早點擊會被系統吃掉而卡住；先等系統閒置＋選單物件就緒，若第一次沒開出再自動補點一次。
     await waitFor(() => !inPostBack(window), 8000, 200);
@@ -830,6 +861,7 @@
     const val = (id) => ((d.getElementById(id) || {}).value || '').trim();
     const evn = val('rcbcEVN_NAME_Input');
     const user = val('rcbcUSER_NAME_Input');
+    if (openOnly) return { evn, user };
     const bad = check(evn, user);
     if (bad) throw new Error(bad);
     // PIN 只檢查有沒有被公文系統記住，擴充功能絕不填寫
@@ -959,6 +991,19 @@
   async function archive() {
     return sendNext('傳送歸檔', (evn, user) => (evn !== '存查歸檔' ? '傳送方式不是「存查歸檔」（是「' + evn + '」），請自己確認'
       : user !== '檔管人員' ? '傳送對象不是「檔管人員」，請自己確認' : ''), '歸檔：');
+  }
+
+  // 會辦回來的公文「直接往下送」：便簽一個字都不動，只打開傳送視窗。
+  // 會辦完成後公文系統預設帶出哪一種傳送方式、給誰，各校流程不同，所以一定由老師看過自己按確定
+  async function openSendOnly() {
+    await waitFor(() => window.CKEDITOR && document.readyState === 'complete' && !inPostBack(window), 20000);
+    preflightGuard();
+    if (hasTopMenu('傳送歸檔')) throw new Error('這份公文已經在「決行」階段，不用再往下送（請改點左下角藍色「🗄 一鍵歸檔」）');
+    if (!(await waitFor(() => signText() || signedCount(), 8000))) {
+      if (isBlankEditorScreen()) throw new Error('這份公文的編輯畫面整個空白（沒有載入來文也沒有便簽，常見於前次存檔中斷或公文系統後端暫存卡檔）');
+      throw new Error('這份公文的便簽還是空的，看起來還沒簽辦過，所以沒有打開傳送。請先選範本簽辦');
+    }
+    return sendNext('傳送', null, '', true);
   }
 
   // 上方選單有沒有這一項（新增、還沒存過的便簽，選單只有「檔案／簽稿／檢視」，存檔後才出現「傳送」）
@@ -1250,6 +1295,17 @@
     if (ev.source !== window || !ev.data || ev.data.type !== 'GW_SIGN_FILL' || busy) return;
     busy = true;
     const job = ev.data.job || {};
+    if (job.resend) {
+      try {
+        const to = await openSendOnly();
+        window.postMessage({ type: 'GW_RESEND_DONE', ok: true, evn: to.evn, user: to.user }, '*');
+      } catch (err) {
+        window.postMessage({ type: 'GW_RESEND_DONE', ok: false, msg: String(err && err.message || err) }, '*');
+      } finally {
+        busy = false;
+      }
+      return;
+    }
     const steps = [];
     let keepNo = false; // 會辦時便簽已有檔號：檔號與決行層級都不更動
     const reply = (ok, msg, fix, cancelled) => window.postMessage({ type: 'GW_SIGN_DONE', ok, msg, steps, fix, cancelled: !!cancelled }, '*');
@@ -1260,12 +1316,22 @@
       if (job.sendOnly) {
         steps.push('便簽', '檔號', '決行層級', '內容'); // 頁面存檔後重新載入，接著只做傳送
       } else {
+        let approved = '';
+        let asked = !!job.review; // 受會／會核本來就有別人簽過，不用問
+        const askAgain = async (wait) => {
+          if (asked || !(job.again || await waitFor(() => signedCount() >= 2, wait))) return;
+          asked = true;
+          await waitFor(() => signText(), 3000);
+          approved = confirmAgain(job);
+        };
+        await askAgain(0);
         await ensureSign(); steps.push('便簽');
         // 會辦／核稿只填意見，沒設定常用檔號也能用（不去動檔號）；主辦簽辦一定要有
         if (!job.fileClass && !job.review) throw needFix('還沒設定檔號：請到擴充功能「我的設定」填寫', 'cls');
         // 先問再動手：按「取消」時連檔號、決行層級都不會被改到
         await waitFor(() => signParas().length, 5000);
-        const approved = confirmOverwrite(job, '', steps);
+        if (signText()) await askAgain(1500); // 簽核意見比便簽晚載入時補問
+        approved = confirmOverwrite(job, approved, steps);
         // 會辦／核稿：便簽已經有檔號（承辦人填的）就整組保留；剛開的便簽檔號可能晚一點才載入，先等一下
         if (job.review && (ourFileNo === null || fileNoText() !== ourFileNo)) {
           await waitFor(() => keepYear() !== '', 1500);

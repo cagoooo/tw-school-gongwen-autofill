@@ -137,6 +137,7 @@
       .gw-toggle:focus-visible { outline: 2px solid #c0392b; outline-offset: 1px; }
       .gw-btn.sign { background: #8a4b08; border-color: #8a4b08; }
       .gw-btn.sign.review { background: #6d28d9; border-color: #6d28d9; }
+      .gw-btn.sign.again { background: #9d174d; border-color: #9d174d; }
       .gw-btn.archive { background: #1f4e79; border-color: #1f4e79; }
       .gw-signmenu { position: absolute; z-index: 2147483000; width: 290px; max-height: min(78vh, calc(100vh - 28px)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
         background: #fff; border: 2px solid #8a4b08; border-radius: 8px;
@@ -149,6 +150,13 @@
         border-radius: 6px; cursor: pointer; font: inherit; color: #1c2a21; }
       .gw-sm-tpl:hover { background: #f6e6cf; }
       .gw-sm-tpl small { float: right; color: #6b4a1c; font-size: 12px; }
+      .gw-sm-next { display: block; width: 100%; text-align: left; margin: 0 0 5px; padding: 6px 8px; border: 1px solid #9d174d; background: #fff;
+        border-radius: 6px; cursor: pointer; font: inherit; font-weight: bold; color: #9d174d; }
+      .gw-sm-next small { display: block; font-weight: normal; font-size: 12px; color: #4a1d31; }
+      .gw-sm-next:hover { background: #fdf2f8; }
+      .gw-sm-next.main { background: #9d174d; color: #fff; }
+      .gw-sm-next.main small { color: #fff; }
+      .gw-sm-next.main:hover { background: #831843; }
       .gw-sm-x { position: absolute; right: 6px; top: 4px; border: 0; background: none; cursor: pointer; font-size: 16px; color: #1c2a21; }
       .gw-signmenu button:focus-visible, .gw-signmenu input:focus-visible { outline: 2px solid #c0392b; outline-offset: 1px; }
       .gw-toggle.float { position: fixed; right: 10px; bottom: 10px; z-index: 2147483000; margin: 0; padding: 4px 12px;
@@ -1745,6 +1753,11 @@
   // 受會、會核要分開問：四個分頁都在畫面上，一起問只會查到前面的「受會」，會核就永遠不算（v1.9.49～v1.9.75 會核沒有紫色按鈕）
   const isReviewTab = (doc) => isActiveTab(doc, /^受會/) || isActiveTab(doc, /^會核/);
 
+  // 從這台電腦送出過的主辦公文（文號 → 時間）：又出現在主辦清單，就是會辦完或被退回來了。
+  // 清單的「處理狀態」一樣寫「承辦處理中」，看不出差別，所以靠自己記（2026-12-31 實機確認）
+  let sentDocs = {};
+  const wasSent = (tr) => Object.keys(sentDocs).length > 0 && !!sentDocs[rowMeta(tr).docNo];
+
   let signMenu = null;
   let signAnchor = null;
   function closeSignMenu(restoreFocus = false) {
@@ -1764,6 +1777,8 @@
     const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const meta = rowMeta(tr);
     const docNo = meta.docNo;
+    const again = !isReview && wasSent(tr);
+    const nextBtn = isReview ? '' : `<button type="button" class="gw-sm-next${again ? ' main' : ''}">📤 ${again ? '會辦完成，直接往下送' : '會辦回來的？直接往下送'}<small>便簽不更動，幫您打開傳送視窗，看過對象再自己按確定</small></button>`;
     // 會辦只填意見，沒設定常用檔號也能用；主辦簽辦一定要有檔號
     const ready = isReview ? T.length > 0 : (!!globalThis.GW_CONFIGURED && baseT.length && C.length);
     const rec = ready && globalThis.GW_RECOMMEND_TEMPLATE ? globalThis.GW_RECOMMEND_TEMPLATE(T, meta.subject) : null;
@@ -1773,7 +1788,8 @@
     m.setAttribute('aria-label', `${docNo} ${isReview ? '會辦意見' : '簽辦範本'}`);
     // 會辦對象是個人（有所屬單位）時，選單只顯示單位，不把姓名直接寫在畫面上（2026-11-15 使用者要求）
     const coTag = (t) => (globalThis.GW_CO_SUMMARY ? globalThis.GW_CO_SUMMARY(t) : (t.coUnit ? '＋會辦' + (t.coUnitParent || t.coUnit) : ''));
-    m.innerHTML = `<div class="gw-sm-h">✍ ${esc(docNo)} ${isReview ? '會辦／核稿意見' : '簽辦（自動填便簽）'}</div>
+    m.innerHTML = `<div class="gw-sm-h">${again ? '↩' : '✍'} ${esc(docNo)} ${isReview ? '會辦／核稿意見' : again ? '續辦' : '簽辦（自動填便簽）'}</div>
+      ${again ? `${nextBtn}<div class="gw-sm-g">被退回要修改，才重新選範本</div>` : ''}
       ${ready ? `${rec ? `<div class="gw-rec-note">✨ 本機推薦「<b>${esc(rec.label)}</b>」（${esc(rec.reason)}）</div>` : ''}
       <div class="gw-sm-casewarn-slot"></div>
       <label class="gw-sm-auto"><input type="checkbox" name="gw-auto" ${isReview ? '' : 'checked'}> 填好後自動傳送（陳核／會辦／核稿${globalThis.GW_ALLOW_DECISION_SEND ? '／決行' : ''}）</label>
@@ -1784,6 +1800,7 @@
       <button type="button" class="gw-sm-tpl gw-sm-setup"><small>⚙ 修改${isReview ? '會辦／核稿意見' : '我的範本'}與檔號（遇 306 未立案點這裡改）${EXT_VER ? '・v' + EXT_VER : ''}</small></button>`
     : `<p class="gw-sm-auto">第一次使用，請先填寫自己的常用擬辦內容和檔號。</p>
       <button type="button" class="gw-sm-tpl gw-sm-setup">⚙ 填寫我的設定<small>只要填一次</small></button>`}
+      ${again ? '' : nextBtn}
       <button type="button" class="gw-sm-x" aria-label="關閉">✕</button>`;
     let firstSignGuardActive = false;
     let autoTouched = false;
@@ -1804,6 +1821,22 @@
       if (e.target.closest('.gw-sm-setup')) {
         closeSignMenu();
         try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (err) { /* 擴充功能剛更新 */ }
+        return;
+      }
+      const nx = e.target.closest('.gw-sm-next');
+      if (nx) {
+        const open = tr.querySelector(SEL_EDMS_OPEN);
+        if (!open) { nx.textContent = '找不到這列的「公文製作」按鈕'; return; }
+        try {
+          await chrome.storage.local.set({ pendingSign: { docNo, ts: Date.now(), label: '直接往下送', resend: true } });
+        } catch (err) {
+          if (isCtxInvalid(err)) { showReloadCard(doc); closeSignMenu(); return; }
+          nx.textContent = '擴充功能已更新，請重新整理公文系統'; return;
+        }
+        closeSignMenu();
+        const note = tr.querySelector('.gw-msg');
+        if (note) note.textContent = '📤 開啟公文製作，準備打開傳送視窗…';
+        open.click();
         return;
       }
       const b = e.target.closest('.gw-sm-tpl');
@@ -1827,7 +1860,7 @@
       const shouldSaveAuto = !isReview && (!firstSignGuardActive || autoTouched || autoSend);
       try {
         // 「自動傳送」的記憶只給主辦簽辦用；會辦一律預設不勾；新手試跑安全帶沒手動切換前不鎖死 signAutoSend: false
-        await chrome.storage.local.set({ ...(shouldSaveAuto ? { signAutoSend: autoSend } : {}), pendingSign: { docNo, ts: Date.now(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], review: isReview, reviewKind: t.kind || '', fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND } });
+        await chrome.storage.local.set({ ...(shouldSaveAuto ? { signAutoSend: autoSend } : {}), pendingSign: { docNo, ts: Date.now(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], review: isReview, again, reviewKind: t.kind || '', fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND } });
       } catch (err) {
         if (isCtxInvalid(err)) { showReloadCard(doc); closeSignMenu(); return; }
         b.textContent = '擴充功能已更新，請重新整理公文系統'; return;
@@ -1923,24 +1956,27 @@
     const win = doc.defaultView;
     m.style.left = Math.max(4, Math.min(r.left + win.scrollX, win.scrollX + win.innerWidth - m.offsetWidth - 8)) + 'px';
     m.style.top = (r.bottom + win.scrollY + 4) + 'px';
-    const first = m.querySelector('.gw-sm-tpl');
+    const first = m.querySelector('.gw-sm-next.main, .gw-sm-tpl');
     if (first) first.focus();
   }
 
   function addSignButton(doc, wrap, tr, isReview = false) {
     if (!tr.querySelector(SEL_EDMS_OPEN)) return;
     // 公文系統可能晚一步才標對分頁：已經有同一種按鈕就不動，種類不對（紫色會辦↔簽辦）就換掉
+    const again = !isReview && wasSent(tr);
     const had = wrap.querySelector('.gw-btn.sign');
     if (had) {
-      if (had.classList.contains('review') === isReview) return;
+      if (had.classList.contains('review') === isReview && had.classList.contains('again') === again) return;
       had.remove();
     }
     const b = doc.createElement('button');
     b.type = 'button';
-    b.className = 'gw-btn sign' + (isReview ? ' review' : '');
-    b.textContent = isReview ? '✍ 會辦' : '✍ 簽辦';
+    b.className = 'gw-btn sign' + (isReview ? ' review' : again ? ' again' : '');
+    b.textContent = isReview ? '✍ 會辦' : again ? '↩ 續辦' : '✍ 簽辦';
     b.title = isReview
       ? '受會／會核公文：快速填入「敬悉／本處室無意見／配合辦理」等常用意見'
+      : again
+      ? '這份送出過又回到您手上：會辦完成就直接往下送，被退回才重新選範本'
       : '選簽辦範本，自動打開公文製作並填好便簽（檔號、決行層級、內容）；儲存與傳送由您自己按';
     b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openSignMenu(doc, b, tr, isReview); });
     wrap.insertBefore(b, wrap.querySelector('.gw-msg'));
@@ -2122,6 +2158,14 @@
     if (location.pathname.toUpperCase().includes('USER_SHOW_EATTFILE')) decorateEattPage(document);
     handleArchiveConfirm();
     decorateList(document);
+    // 只在清單載入時讀一次：剛送出、清單還沒重整的那幾秒不換按鈕
+    try {
+      chrome.storage.local.get('gwSentDocs', (r) => {
+        if (!r || !r.gwSentDocs) return;
+        sentDocs = r.gwSentDocs;
+        decorateList(document);
+      });
+    } catch (e) { /* 擴充功能剛更新 */ }
     // 全部常數與函式都已初始化後才檢查剛重整完的歸檔／傳送成功橫幅，避免 TDZ
     try {
       chrome.storage.local.get(['lastArchive', 'lastSign', BATCH_FOLLOWUP_KEY], (r) => {

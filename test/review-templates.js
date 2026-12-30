@@ -56,7 +56,7 @@ async function menu(cfg, tab, initStore = {}) {
   const m = p.d.querySelector('.gw-signmenu');
   const name = (b) => [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
   return {
-    ...p, m, purple: btn.classList.contains('review'),
+    ...p, m, btnText: btn.textContent, purple: btn.classList.contains('review'),
     labels: [...m.querySelectorAll('.gw-sm-tpl[data-i]')].map(name),
     groups: [...m.querySelectorAll('.gw-sm-g')].map((g) => g.textContent.trim()),
     auto: (m.querySelector('input[name=gw-auto]') || {}).checked,
@@ -91,6 +91,24 @@ async function main() {
     const v = await menu({ ...base, reviewTemplates: mine }, '受會');
     await v.pick('知悉');
     check('用紫色選單不會改到主辦「自動傳送」記住的選擇', !!v.saved.pendingSign && !('signAutoSend' in v.saved), JSON.stringify(v.saved.signAutoSend));
+    // 會辦回來的公文（2026-12-31）：主辦選單多一顆「直接往下送」，只打開傳送視窗、不帶範本內容
+    const next = r.d.querySelector('.gw-signmenu') || null;
+    const f = await menu({ ...base, reviewTemplates: mine }, '主辦', { gwSignSuccessCount: 1 });
+    const kids = (x) => [...x.m.querySelectorAll('.gw-sm-next, .gw-sm-tpl[data-i]')].map((b) => (b.classList.contains('gw-sm-next') ? '往下送' : '範本'));
+    check('主辦：第一次簽辦的公文 → 按鈕還是「✍ 簽辦」，「直接往下送」排在範本後面', f.btnText === '✍ 簽辦' && same(kids(f), ['範本', '往下送']), JSON.stringify([f.btnText, kids(f), !!next]));
+    f.m.querySelector('.gw-sm-next') && f.m.querySelector('.gw-sm-next').click();
+    await sleep(50);
+    const nx = f.saved.pendingSign;
+    check('主辦：按「直接往下送」→ 只交代打開傳送，不帶範本、不自動傳送，也不改記住的選擇', !!nx && nx.resend === true && nx.docNo === '1150007634' && !nx.text && !nx.autoSend && !('signAutoSend' in f.saved), JSON.stringify(f.saved));
+    const g = await menu({ ...base, reviewTemplates: mine }, '主辦', { gwSignSuccessCount: 1, gwSentDocs: { 1150007634: Date.now() } });
+    check('主辦：送出過又回來的公文 → 按鈕變「↩ 續辦」，「直接往下送」排最前面', g.btnText === '↩ 續辦' && same(kids(g), ['往下送', '範本']), JSON.stringify([g.btnText, kids(g)]));
+    const again = await g.pick('承辦用範本');
+    check('續辦選範本 → 標記是重簽，公文製作頁會先問過再換', !!again && again.again === true && again.text === '擬依說明辦理', JSON.stringify(again));
+    check('第一次簽辦選範本 → 不標記重簽', !!job && !job.again, JSON.stringify(job));
+    const other = await menu(base, '主辦', { gwSignSuccessCount: 1, gwSentDocs: { 1150000001: Date.now() } });
+    check('別份公文送出過 → 不影響這一份', other.btnText === '✍ 簽辦', other.btnText);
+    const rvAgain = await menu({ ...base, reviewTemplates: mine }, '受會', { gwSentDocs: { 1150007634: Date.now() } });
+    check('受會：不會出現續辦或「直接往下送」', rvAgain.btnText === '✍ 會辦' && !rvAgain.m.querySelector('.gw-sm-next'), rvAgain.btnText);
     const none = await menu(base, '決行');
     check('決行：沒有簽辦也沒有會辦按鈕', none.noButton === true);
   }
