@@ -357,18 +357,22 @@ function b64ToBytes(b64) {
  * 存檔用的中文檔名：讀公文本文的「附件：」欄
  *   376439638X_1150008525_print.pdf   → 〈公告標題〉（公文）.pdf
  *   376439638X_1150008525_ATTACH1.pdf → 115年11研習整合文件.pdf
- * 讀不到就保留原檔名（照樣存檔，不讓整個流程失敗）
+ * 紙本掃描的公文讀不到文字，本文檔名改用公文清單上的主旨（meta）；附件不知道內容，保留原檔名
+ * 主旨都沒有就保留原檔名（照樣存檔，不讓整個流程失敗）
  */
-async function chineseNames(files, nameOpts = {}) {
+async function chineseNames(files, meta, nameOpts = {}) {
   const P = self.GongwenParser;
   const lib = self.pdfjsLib;
   const names = files.map((f) => f.name);
-  if (!P || !lib) return { names, g: null };
+  if (!P) return { names, g: null };
   try {
-    const main = files.find((f) => P.isMainDocName(f.name));
+    const main = files[P.findMainDoc(names, meta && meta.docNo)];
     if (!main) return { names, g: null };
-    const g = P.parseGongwen(await P.readPdf(lib, b64ToBytes(main.b64), { maxPages: 5 }));
+    let read = null;
+    try { read = P.parseGongwen(await P.readPdf(lib, b64ToBytes(main.b64), { maxPages: 5 })); } catch (e) { /* 讀不到就用清單的主旨 */ }
+    const g = P.namingInfo(read, meta, main.name);
     if (!g.subject) return { names, g: null };
+    if (!read || !read.subject) return { g, names: files.map((f) => (f === main ? P.mainDocFileName(g, nameOpts) : f.name)) };
     const others = files.filter((f) => f !== main);
     return {
       g,
@@ -393,7 +397,7 @@ function uniqueNames(names) {
 }
 
 async function saveCopies(meta, files, nameOpts = {}) {
-  const parsed = await chineseNames(files, { ...nameOpts, fallbackDate: meta && meta.date });
+  const parsed = await chineseNames(files, meta, { ...nameOpts, fallbackDate: meta && meta.date });
   const names = uniqueNames(parsed.names.map((n) => clean(n, 120)));
   // 資料夾名稱優先用公文 PDF 讀到的發文日期、主旨與發文機關（清單欄位各頁不同，不一定準）
   let folder = '';
@@ -649,17 +653,16 @@ async function prepareEmail(msg) {
   };
   const kept = [];
   const skipped = [];
-  let main = null;
   let g = null;
   for (const f of files) {
     if (P.isNoiseAttachment && P.isNoiseAttachment(f.name)) {
       skipped.push(f.name);
       continue;
     }
-    if (!main && P.isMainDocName(f.name)) main = f;
     kept.push(f);
   }
-  if (!main && kept.length) main = kept.find((f) => /\.pdf$/i.test(f.name)) || null;
+  const found = kept[P.findMainDoc(kept.map((f) => f.name), meta.docNo)] || null;
+  const main = found || kept.find((f) => /\.pdf$/i.test(f.name)) || null;
   if (main && lib) {
     try {
       const pdf = await P.readPdf(lib, b64ToBytes(main.b64), { maxPages: 10 });
@@ -670,14 +673,16 @@ async function prepareEmail(msg) {
   const usedNames = new Set();
   const others = kept.filter((f) => f !== main);
   const renamed = [];
+  // 確定是本文（不是隨便拿第一個 PDF 頂替）時，讀不到文字也能用清單的主旨命名
+  const mainG = found ? P.namingInfo(g, meta, found.name) : g;
   for (let i = 0; i < kept.length; i++) {
     const f = kept[i];
-    if (f === main && g) {
-      renamed.push({ origName: f.name, name: P.mainDocFileName(g, nameOpts), size: f.size || 0, type: f.type || 'application/pdf', isMain: true });
+    if (f === main && mainG && mainG.subject) {
+      renamed.push({ origName: f.name, name: P.mainDocFileName(mainG, nameOpts), size: f.size || 0, type: f.type || 'application/pdf', isMain: true });
       continue;
     }
     const rmeta = {};
-    let nm = g ? P.renameAttachment(f.name, g, { total: others.length, order: others.indexOf(f) + 1, usedNames, appendFileType: nameOpts.appendFileType, meta: rmeta }) : f.name;
+    let nm = g && f !== main ? P.renameAttachment(f.name, g, { total: others.length, order: others.indexOf(f) + 1, usedNames, appendFileType: nameOpts.appendFileType, meta: rmeta }) : f.name;
     // 若仍為推測預設名且為 PDF，順便讀取第 1～2 頁標題
     if (rmeta.inferred && /\.pdf$/i.test(f.name) && lib && P.extractAttachmentTitle) {
       try {

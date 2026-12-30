@@ -1,6 +1,7 @@
 """真的 Chromium 載入外掛，按公文清單上真的按鈕：
 1. 接連按兩份「📤 送校網」：每個分頁只拿自己那一份，只拿一次，超過 30 分鐘清掉，重新整理不會填到別份
 2. 存檔資料夾沒有文號時，同一天、同主旨的兩份公文不會互相蓋掉；有文號時同一份重存照樣覆蓋
+3. 紙本掃描的公文讀不到文字，檔名改用公文清單上的主旨（存檔、轉寄都是）
 
 2026-12-30 對照彰化版 v1.0.0 時發現桃園版也有同樣問題。網址全部攔下來，不會真的連出去；公文、學校皆為虛構。
 用法：python test/handoff-chromium.py
@@ -28,7 +29,10 @@ DOCS = {
     '乙': ('1150002222', '檢送「乙案海洋繪畫比賽」實施計畫1份，請查照。'),
     '丙': ('1150003333', '函轉「丙案閱讀推廣研習」實施計畫1份，請查照。'),
     '丁': ('1150004444', '函轉「丙案閱讀推廣研習」實施計畫1份，請查照。'),  # 跟丙同一天、同主旨，只有文號不同
+    '戊': ('1150005555', '為貴校「戊案校舍興建工程」應設置公共藝術一案，請查照。'),  # 紙本掃描：讀不到文字，檔名也沒有 _print
 }
+SCAN = {'戊'}
+FILES = {'戊': ['1150005555.pdf', '1150005555_ATTACH1.pdf']}  # 沒寫的就是一份「文號_print.pdf」
 FORM = '''<!doctype html><title>新增公告</title><form id="myForm"><input id="content_title" name="title">
 <select name="uid"><option value="1">教務處</option></select><textarea id="content"></textarea>
 <input type="file" id="content_files" multiple><input id="floatingDisableTime"></form>'''
@@ -42,11 +46,13 @@ def check(name, ok, info=''):
     print(f'{"通過" if ok else "失敗"}：{name}' + ('' if ok else f'（{str(info)[:400]}）'))
 
 
-def gongwen_pdf(no, subject):
-    """讀得到文字的最小公文 PDF（不靠電腦有沒有中文字型）"""
+def gongwen_pdf(no, subject, scan=False):
+    """讀得到文字的最小公文 PDF（不靠電腦有沒有中文字型）；scan=True 是紙本掃描，整頁只有圖形、沒有文字"""
     lines = ['虛構機關 函', '發文日期：中華民國115年12月28日', f'發文字號：虛字第{no}號', f'主旨：{subject}', '說明：', f'一、這是虛構公文{no}。']
     hexs = [''.join(f'{ord(c):04X}' for c in s) for s in lines]
     text = ''.join(f'BT /F1 14 Tf 90 {740 - 30 * i} Td <{h}> Tj ET\n' for i, h in enumerate(hexs))
+    if scan:
+        text = f'0.9 g 60 60 475 {int(no) % 700} re f\n'
     chars = sorted(set(''.join(lines)))
     cmap = ('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def\n'
             '1 begincodespacerange <0000> <FFFF> endcodespacerange\n'
@@ -70,7 +76,7 @@ def gongwen_pdf(no, subject):
     return (out + f'trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n').encode('ascii')
 
 
-PDF = {k: gongwen_pdf(*v) for k, v in DOCS.items()}
+PDF = {k: gongwen_pdf(*v, scan=k in SCAN) for k, v in DOCS.items()}
 BY_NO = {v[0]: k for k, v in DOCS.items()}
 
 
@@ -100,7 +106,8 @@ def main():
                 q = parse_qs(u.query)
                 if 'EATTFILE' in u.path:
                     no = q['GDOC_PK'][0]
-                    return r.fulfill(content_type=HTML, body=f'<select id="DL_EattList"><option value="{no}">{no}_print.pdf</option></select><input type="button" onclick="fEatt_Download(\'g\')">')
+                    opts = ''.join(f'<option value="{no}">{n}</option>' for n in FILES.get(BY_NO[no], [f'{no}_print.pdf']))
+                    return r.fulfill(content_type=HTML, body=f'<select id="DL_EattList">{opts}</select><input type="button" onclick="fEatt_Download(\'g\')">')
                 if 'DownLoad.ashx' in u.path:
                     return r.fulfill(content_type='application/pdf', body=PDF[BY_NO[q['cGDOC_PK'][0]]])
                 head = ''.join(f'<th>{t}</th>' for t in ['公文文號', '來文機關', '主旨', '收創日期', '限辦日期', '功能'])
@@ -257,6 +264,27 @@ def main():
             for fmt in ['docno_title', 'date_docno_title']:
                 got = saved('丙', '丁', '丙', saveFolderFormat=fmt)
                 check(f'資料夾有文號（{fmt}）：兩份分開放，同一份重存不會變兩份', len(got) == 2 and set(got) == {'丙', '丁'}, got)
+
+            # ---------- 3. 紙本掃描 ----------
+            def saved_names(k, n, **conf):
+                saved(k, **conf)
+                until(lambda: len(list(Path(dl).rglob('*.pdf'))) >= n)
+                return sorted(f.relative_to(dl).as_posix() for f in Path(dl).rglob('*.pdf'))
+
+            base_name = '貴校「戊案校舍興建工程」應設置公共藝術'
+            got = saved_names('戊', 2)
+            check('掃描公文存檔：本文檔名用清單上的主旨，附件不亂猜名字',
+                  got == [f'公文/115年12月/1150005555_{base_name}/{n}' for n in ['1150005555_ATTACH1.pdf', f'{base_name}（公文）.pdf']], got)
+            got = saved_names('戊', 2, saveFolderFormat='date_subject')
+            check('資料夾選「日期＋完整主旨」：資料夾照舊，檔名也有主旨',
+                  got == [f'公文/115年12月/1151228_為貴校「戊案校舍興建工程」應設置公共藝術一案，請查照/{n}' for n in ['1150005555_ATTACH1.pdf', f'{base_name}（公文）.pdf']], got)
+            got = saved_names('丙', 1)
+            check('電子公文（_print.pdf）檔名照舊', got == ['公文/115年12月/1150003333_「丙案閱讀推廣研習」/「丙案閱讀推廣研習」（公文）.pdf'], got)
+            reset()
+            lst.evaluate("(no) => document.querySelector(`#r${no} .gw-btn.email`).click()", DOCS['戊'][0])
+            lst.wait_for_selector('#gw-email-modal')
+            got = lst.evaluate("() => document.getElementById('gw-email-modal').textContent")
+            check('掃描公文轉寄：附件清單的本文檔名也有主旨', f'{base_name}（公文）.pdf' in got, got)
             check('沒有程式錯誤', not errors, errors)
         finally:
             ctx.close()

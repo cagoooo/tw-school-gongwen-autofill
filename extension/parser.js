@@ -1120,6 +1120,31 @@
   }
 
   const isMainDocName = (name) => /_print\.pdf$/i.test(name);
+  // 哪一份是公文本文，回傳第幾個（沒把握就 -1）。電子公文固定叫「…_print.pdf」；
+  // 紙本掃描進公文系統的沒有 _print，檔名只有文號（1150009999.pdf）或掃描機的流水號（2026-12-30 老師回報）
+  function findMainDoc(names, docNo) {
+    const hit = names.findIndex((n) => isMainDocName(n));
+    if (hit >= 0) return hit;
+    const isPdf = (i) => /\.pdf$/i.test(names[i]);
+    const serial = names.map((n, i) => i).filter((i) => looksLikeSerialName(names[i]) && !attachIndex(names[i]) && !/attach/i.test(names[i]));
+    const no = String(docNo || '').trim();
+    const same = no ? serial.find((i) => isPdf(i) && names[i].replace(/\.pdf$/i, '').split('_').pop() === no) : undefined;
+    if (same !== undefined) return same;
+    return serial.length === 1 && isPdf(serial[0]) ? serial[0] : -1;
+  }
+  // 檔名與資料夾用的公文資料：電子公文讀得到主旨就用公文的；紙本掃描讀不到文字，
+  // 或只有掃描機自己辨識的文字（可能有錯字），主旨和機關改用公文清單那一列的
+  function namingInfo(g, meta, mainName) {
+    const m = meta || {};
+    const base = g || {};
+    if (isMainDocName(mainName) && base.subject) return base;
+    return {
+      ...base,
+      subject: m.subject || base.subject || '',
+      agency: m.agency || base.agency || '',
+      date: rocDateCompact(base.date) ? base.date : (m.date || ''),
+    };
+  }
   const looksLikeGongwen = (pdf) => /(?:主\s*旨|開\s*會\s*事\s*由)\s*[：:]/.test(pdfPlainText(pdf));
 
   // ---------- 10. 純規則式讀附件 PDF 第 1～2 頁抓真實標題（免 AI、零外傳） ----------
@@ -1389,7 +1414,7 @@
 
   const api = {
     readPdf, pdfPlainText, buildLines, parseGongwen, buildTitle, buildHtml, labelLinks, checkA11y, findVisibleUrls,
-    guessTag, guessDisableTime, renameAttachment, sanitizeFileName, uniqueFileName, isMainDocName, looksLikeGongwen,
+    guessTag, guessDisableTime, renameAttachment, sanitizeFileName, uniqueFileName, isMainDocName, findMainDoc, namingInfo, looksLikeGongwen,
     markerLevel, cleanText, parseAttachmentMap, parseBodyAttachmentNames, isMeaninglessAttachName,
     applyFormatTag, checkAttachmentA11y, attachIndex, mainDocFileName, joinParagraphs, shortTopicName,
     rocDateCompact, normSaveFolderFormat, rocMonthFolder, buildSaveFolder,

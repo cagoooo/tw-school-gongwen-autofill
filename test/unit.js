@@ -474,4 +474,36 @@ for (const kw of ['h1、h2', '直接放網址', 'Email', 'title 只能寫', '不
   console.log('通過：折行的研習代碼與日期保留、騎縫章數字拿掉、(五)前與第…號接回上一行、期限留在連結外');
 }
 
+// 紙本掃描進公文系統的公文：檔名沒有 _print、PDF 讀不到文字，要認得哪一份是本文，並改用公文清單上的主旨命名
+// （2026-12-30 老師回報：存檔資料夾有主旨，檔名卻只剩文號「1150009999」）
+{
+  const f = P.findMainDoc;
+  assert.strictEqual(f(['1150009999_ATTACH1.pdf', '376439638X_1150009999_print.pdf'], '1150009999'), 1, '電子公文照舊認 _print');
+  assert.strictEqual(f(['1150009999.pdf'], '1150009999'), 0, '只有文號的掃描檔');
+  assert.strictEqual(f(['1150009999_ATTACH1.pdf', '1150009999.pdf'], '1150009999'), 1, '附件排前面也不會認錯');
+  assert.strictEqual(f(['20261028101500.pdf', '376439638X_1150009999.pdf'], '1150009999'), 1, '有好幾份流水號時，認文號相同的');
+  assert.strictEqual(f(['20261028101500.pdf'], '1150009999'), 0, '掃描機流水號、只有一份');
+  assert.strictEqual(f(['20261028101500.pdf', '20261028101600.pdf'], '1150009999'), -1, '兩份都是流水號又對不上文號：不亂猜');
+  assert.strictEqual(f(['1150009999.tif', '1150000490.pdf'], '1150009999'), -1, '本文是圖檔時，不把別的 PDF 當成本文');
+  assert.strictEqual(f(['公共藝術設置說明.pdf', '1150009999_ATTACH1.pdf'], ''), -1, '有意義的中文檔名與附件都不當本文');
+  assert.strictEqual(f([], ''), -1);
+
+  const list = { docNo: '1150009999', date: '115/10/28', agency: '虛構機關', subject: '為貴校校舍興建工程獲准核發建造執照後，應設置公共藝術一案，請查照。' };
+  const name = (g, file, opts) => P.mainDocFileName(P.namingInfo(g, list, file), opts);
+  const want = '貴校校舍興建工程獲准核發建造執照後，應設置公共藝術（公文）.pdf';
+  assert.strictEqual(name(null, '1150009999.pdf'), want, 'PDF 打不開');
+  assert.strictEqual(name({ subject: '', date: '', agency: '' }, '1150009999.pdf'), want, 'PDF 沒有文字');
+  assert.strictEqual(name({ subject: '', date: '' }, '1150009999_print.pdf'), want, '_print 但讀不到文字');
+  assert.strictEqual(name({ subject: '為貴校校舍興建工桯', date: '' }, '1150009999.pdf'), want, '掃描機辨識的文字有錯字，用清單的');
+  assert.strictEqual(name({ subject: '檢送研習計畫，請查照。', agency: '某某國中' }, '1150009999_print.pdf'), '研習計畫（公文）.pdf', '電子公文照舊用公文裡的主旨');
+  assert.strictEqual(P.namingInfo({ date: '中華民國115年10月14日' }, list, '1150009999.pdf').date, '中華民國115年10月14日', '讀得到發文日期就用公文的');
+  assert.strictEqual(P.namingInfo({ date: '中華民國115年1O月l4日' }, list, '1150009999.pdf').date, '115/10/28', '日期辨識壞掉就用清單的');
+  // 資料夾名稱不能因此改變
+  for (const fmt of ['docno_title', 'date_title', 'date_subject', 'date_docno_title']) {
+    const o = { saveFolderFormat: fmt };
+    assert.strictEqual(P.buildSaveFolder(P.namingInfo(null, list, '1150009999.pdf'), list, o).path, P.buildSaveFolder(null, list, o).path, fmt);
+  }
+  console.log('通過：紙本掃描的公文認得本文、檔名改用清單主旨，資料夾與電子公文照舊');
+}
+
 console.log('\n單元測試全部通過');

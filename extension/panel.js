@@ -392,7 +392,7 @@
           if (P.looksLikeGongwen(pdf)) { main = f; mainPdf = await readPdfFile(f, 30); break; }
         }
         if (!main && pdfs.length) {
-          main = pdfs[0];
+          main = pdfs[P.findMainDoc(pdfs.map((f) => f.name), handoffMeta && handoffMeta.docNo)] || pdfs[0];
           mainPdf = await readPdfFile(main, 5);
         }
       }
