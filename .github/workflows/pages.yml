@@ -20,7 +20,7 @@ jobs:
     if: '!github.event.repository.private'
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: 簽出程式碼
@@ -85,6 +85,18 @@ jobs:
         with:
           path: _site
 
+      # 成品剛上傳完，GitHub 偶爾會慢半拍、查不到 github-pages 成品（actions/deploy-pages 議題 451），
+      # 所以第一次失敗先不算失敗，等 30 秒再試一次；第二次還是失敗才亮紅燈
       - name: 發布至 GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: 第一次沒發布成功，等 30 秒
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - name: 重試發布至 GitHub Pages
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
