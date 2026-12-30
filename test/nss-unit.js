@@ -106,7 +106,7 @@ function loadBg({ pages = {}, store = {} }) {
   const code = bgSrc.slice(bgSrc.indexOf('function normalizeCreateUrl'), bgSrc.indexOf('function openDb')) +
     bgSrc.slice(bgSrc.indexOf('async function handleHandoff'), bgSrc.indexOf('\n}\n', bgSrc.indexOf('async function handleHandoff')) + 3) +
     bgSrc.slice(bgSrc.indexOf('async function openSchoolCreate'), bgSrc.indexOf('\n}\n', bgSrc.indexOf('async function openSchoolCreate')) + 3);
-  const log = { tabs: [], options: 0, saved: 0 };
+  const log = { tabs: [], options: 0, saved: 0, jobs: 0 };
   const chrome = {
     storage: { local: {
       get: async (k) => Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]])),
@@ -121,8 +121,8 @@ function loadBg({ pages = {}, store = {} }) {
     if (!p) return { ok: false, url, text: async () => '' };
     return { ok: true, url: p.url || url, text: async () => p.html || '' };
   };
-  const api = new Function('chrome', 'fetch', 'DEFAULT_CREATE_URL', 'dbDo', 'saveCopies',
-    code + '\nreturn { handleHandoff, openSchoolCreate };')(chrome, fetch, '', async () => {}, async () => { log.saved++; return { saved: 1, folder: 'x' }; });
+  const api = new Function('chrome', 'fetch', 'DEFAULT_CREATE_URL', 'putJob', 'saveCopies',
+    code + '\nreturn { handleHandoff, openSchoolCreate };')(chrome, fetch, '', async () => { log.jobs++; return 7; }, async () => { log.saved++; return { saved: 1, folder: 'x' }; });
   return { api, log, store };
 }
 const HOST = 'https://www.demo.tyc.edu.tw';
@@ -152,7 +152,7 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
   await testAsync('NSS 學校只貼首頁但已記住公告頁時，直接用記住的公告頁', async () => {
     const a = loadBg({ pages: NSS_HOME, store: { createUrl: NSS_PAGE, gwConfig: { createUrl: HOST } } });
     await a.api.handleHandoff({ action: 'post', files });
-    assert.deepStrictEqual(a.log.tabs, [NSS_PAGE + '#gongwen-handoff']);
+    assert.deepStrictEqual(a.log.tabs, [NSS_PAGE + '#gongwen-handoff-7']);
     const b = loadBg({ pages: NSS_HOME, store: { createUrl: NSS_PAGE } });
     assert.strictEqual((await b.api.openSchoolCreate({ createUrl: HOST })).url, NSS_PAGE);
     // 別校的記憶不可以拿來用
@@ -169,8 +169,8 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
     // 指定處室但查不到編號：停在那個處室，公文照樣暫存等老師接續
     const dept = loadBg({ pages: XOOPS_HOME, store: { gwConfig: { createUrl: HOST + '/modules/school/index.php?department_id=4' } } });
     await dept.api.handleHandoff({ action: 'post', files });
-    assert.deepStrictEqual(dept.log.tabs, [HOST + '/modules/school/index.php?department_id=4#gongwen-handoff']);
-    assert.ok(dept.store.pendingHandoff);
+    assert.deepStrictEqual(dept.log.tabs, [HOST + '/modules/school/index.php?department_id=4#gongwen-handoff-7']);
+    assert.strictEqual(dept.log.jobs, 1);
     assert.strictEqual(dept.store.createUrl, undefined);
     // 處室還沒有公告，但選單有「校園公告」：用選單的編號直接到新增公告頁，不會拿到「業務職掌」
     const menu = loadBg({ pages: { ...XOOPS_HOME, [HOST + '/modules/school/index.php?department_id=4']: { html: '<a href="/modules/school/index.php?department_id=4&amp;page_id=25">業務職掌</a><a href="/modules/school/index.php?department_id=4&amp;page_id=24"><i></i> 校園公告 </a>' } } });
@@ -188,7 +188,7 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
   const go = async (office, pages = DEPTS, store = {}) => {
     const x = loadBg({ pages, store: { gwConfig: { office, createUrl: HOST }, ...store } });
     await x.api.handleHandoff({ action: 'post', files });
-    return { url: x.log.tabs[0].replace('#gongwen-handoff', ''), store: x.store, x };
+    return { url: x.log.tabs[0].replace('#gongwen-handoff-7', ''), store: x.store, x };
   };
   await testAsync('只貼首頁：某篇文章的連結剛好叫「學務處」時，不會被它帶到教務處', async () => {
     const r = await go('學務處');
@@ -218,7 +218,7 @@ const files = [{ name: 'a_print.pdf', b64: '' }];
     assert.deepStrictEqual([r.url, r.store.createUrl], [mk(3, 13), mk(3, 13)]);
     r.store.createUrl = mk(2, 2); // 更正過之後，老師自己選的不再動
     await r.x.api.handleHandoff({ action: 'post', files });
-    assert.strictEqual(r.x.log.tabs[1], mk(2, 2) + '#gongwen-handoff');
+    assert.strictEqual(r.x.log.tabs[1], mk(2, 2) + '#gongwen-handoff-7');
     assert.strictEqual((await go('教務處', DEPTS, wrong)).url, mk(2, 2), '本來就對的不動');
     assert.strictEqual((await go('學務處', {}, wrong)).url, mk(2, 2), '連不上校網時保留');
     assert.strictEqual((await go('學務處', { ...DEPTS, ...deptPage(2, '教導處') }, wrong)).url, mk(2, 2), '小校的教導處看不出來時保留');

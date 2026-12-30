@@ -14,7 +14,8 @@
   // 先記下公文系統送來的 #gongwen-handoff／#gongwen-open 標記，並持續偵測 SPA 切換：進表單顯示、離開表單自動收起。
   const NSS = globalThis.GongwenNSS || null;
   const IS_NSS = !!(NSS && NSS.isNssPath(location.pathname));
-  let pendingHandoffHash = /gongwen-handoff/.test(location.hash);
+  const handoffHash = () => (/gongwen-handoff/.test(location.hash) ? location.hash : ''); // 後面帶編號，才拿得到自己那一份
+  let pendingHandoffHash = handoffHash();
   let pendingOpenHash = /gongwen-open/.test(location.hash);
   let nssPanelCtrl = null;
   if (IS_NSS) {
@@ -35,7 +36,7 @@
     new MutationObserver(scheduleNssSync).observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener('popstate', scheduleNssSync);
     window.addEventListener('hashchange', () => {
-      if (/gongwen-handoff/.test(location.hash)) pendingHandoffHash = true;
+      pendingHandoffHash = handoffHash() || pendingHandoffHash;
       if (/gongwen-open/.test(location.hash)) pendingOpenHash = true;
       scheduleNssSync();
     });
@@ -914,22 +915,25 @@
   const hasRuntime = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage;
   function consumeHandoffIfNeeded() {
     if (!hasRuntime) return;
+    const handoff = handoffHash() || pendingHandoffHash;
     if (pendingOpenHash || /gongwen-open/.test(location.hash)) {
       pendingOpenHash = false;
       try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* ignore */ }
       ui.drawer.classList.add('open');
-    } else if (pendingHandoffHash || /gongwen-handoff/.test(location.hash)) {
-      pendingHandoffHash = false;
+    } else if (handoff) {
+      const id = Number((handoff.match(/gongwen-handoff-(\d+)/) || [])[1]) || 0;
+      pendingHandoffHash = '';
       try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* ignore */ }
       ui.drawer.classList.add('open');
       setStatus('正在接收公文系統送來的檔案…');
-      chrome.runtime.sendMessage({ type: 'GW_TAKE' }, (res) => {
+      chrome.runtime.sendMessage({ type: 'GW_TAKE', id }, (res) => {
         if (chrome.runtime.lastError || !res || !res.ok) {
           if (isCtxInvalid(chrome.runtime.lastError)) { showReloadStatus(); return; }
           return setStatus('接收失敗：' + ((res && res.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || '擴充功能沒有回應'), 'err', { msg: (res && res.error) || '擴充功能沒有回應' });
         }
         if (!res.files || !res.files.length) {
-          return setStatus(res.expired ? '公文系統送來的檔案已超過 30 分鐘，請回公文系統再按一次「📤 送校網」。' : '沒有等待中的公文，請直接把 PDF 拖進來。', 'info');
+          return setStatus(res.expired ? '公文系統送來的檔案已超過 30 分鐘，請回公文系統再按一次「📤 送校網」。'
+            : res.taken ? '這份公文已經帶入過了，要再帶一次請回公文系統按「📤 送校網」。' : '沒有等待中的公文，請直接把 PDF 拖進來。', 'info');
         }
         const files = res.files.map((f) => {
           const bin = atob(f.b64);

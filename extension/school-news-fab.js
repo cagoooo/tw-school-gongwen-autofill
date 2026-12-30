@@ -113,7 +113,7 @@
   const PENDING_MAX_AGE = 30 * 60 * 1000;
 
   // 若 30 分鐘內有從公文系統送來、尚未取走的公文（例如尚未登入校網被導到登入頁／列表頁），顯示溫馨接續引導條
-  function showPendingBanner(goUrl) {
+  function showPendingBanner(goUrl, ownId) {
     if (document.getElementById('gongwen-pending-banner')) return;
     const bHost = document.createElement('div');
     bHost.id = 'gongwen-pending-banner';
@@ -145,7 +145,7 @@
       </div>`;
     bRoot.querySelector('.x').addEventListener('click', () => bHost.remove());
     const goBtn = bRoot.querySelector('.go');
-    if (goBtn) goBtn.addEventListener('click', () => { location.href = goUrl + '#gongwen-handoff'; });
+    if (goBtn) goBtn.addEventListener('click', () => { location.href = goUrl + '#gongwen-handoff' + (ownId ? '-' + ownId : ''); });
   }
 
   window.__gongwenNewsFab = true;
@@ -160,7 +160,8 @@
     if (pendingId && Date.now() - pendingId < PENDING_MAX_AGE) {
       // 老師指定了處室，就不拿別處室的舊記憶來帶入
       const usable = saved && (!explicitDept || deptOf(saved) === explicitDept) ? saved : '';
-      showPendingBanner(targetCreateUrl || usable);
+      // 網址上還留著編號就只帶這一頁自己的那一份（同時送了兩份時才不會拿錯）
+      showPendingBanner(targetCreateUrl || usable, (location.hash.match(/^#gongwen-handoff-(\d+)$/) || [])[1]);
     }
     // 若尚未記住過完整的「新增公告」網址，且能確定對應到老師設定的處室，再默默先記起來（避免未配對時誤把別處室記成預設）
     if (hasStorage && !explicitDept && res.url && res.confident && !saved) {

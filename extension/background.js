@@ -299,9 +299,34 @@ async function dbDo(mode, fn) {
     const tx = db.transaction(STORE, mode);
     const out = fn(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined);
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = tx.onabort = () => reject(tx.error); // 空間不足時只會觸發 abort，不接就會一直等下去
   });
 }
+
+// ---------- 送校網的暫存區：每份公文各有編號（帶在網址上），各分頁只拿自己那一份 ----------
+let lastJobId = 0;
+let jobTurn = Promise.resolve();
+// 一次只做一件：兩份同時送來、兩頁同時來拿時才不會互相蓋到
+const inTurn = (fn) => (jobTurn = jobTurn.then(fn, fn));
+
+// 清掉過期的，再把 pendingHandoff 記成還沒取走的最新一份（校網頁「帶入剛剛的公文」提示看這個），回傳它的編號
+async function refreshPending() {
+  await dbDo('readwrite', (s) => s.delete(IDBKeyRange.upperBound(Date.now() - MAX_AGE_MS)));
+  const latest = (await dbDo('readonly', (s) => s.getAllKeys())).pop() || 0;
+  if (latest) await chrome.storage.local.set({ pendingHandoff: latest });
+  else await chrome.storage.local.remove('pendingHandoff');
+  return latest;
+}
+
+function putJob(meta, files) {
+  return inTurn(async () => {
+    const id = lastJobId = Math.max(Date.now(), lastJobId + 1); // 同一瞬間送來兩份，編號也不會一樣
+    await dbDo('readwrite', (s) => s.put({ id, ts: id, meta, files }));
+    await refreshPending();
+    return id;
+  });
+}
+inTurn(refreshPending).catch(() => {}); // 背景程式每次醒來先清一次，過期的公文不會一直留在瀏覽器裡
 
 // 民國年月資料夾：「115/11/05」或「中華民國115年11月5日」→「115年11月」
 function rocMonth(dateText) {
@@ -379,12 +404,15 @@ async function saveCopies(meta, files, nameOpts = {}) {
     try { if (parsed.g) title = self.GongwenParser.buildTitle(parsed.g); } catch (e) { /* ignore */ }
     folder = ['公文', rocMonth(meta.date), clean([meta.docNo, clean(title || shortTitle(meta), 40)].filter(Boolean).join('_'), 70) || '未命名公文'].join('/');
   }
+  // 資料夾有文號才可以覆蓋（同一份重存）；沒有文號時，同日同主旨的另一份公文也會存到這裡，不能蓋掉
+  const docNo = String((meta && meta.docNo) || '').trim();
+  const conflictAction = docNo && folder.includes(docNo) ? 'overwrite' : 'uniquify';
   let n = 0;
   for (const [i, f] of files.entries()) {
     await chrome.downloads.download({
       url: `data:${f.type || 'application/octet-stream'};base64,${f.b64}`,
       filename: `${folder}/${names[i]}`,
-      conflictAction: 'overwrite',
+      conflictAction,
       saveAs: false,
     });
     n++;
@@ -423,22 +451,29 @@ async function handleHandoff(msg) {
     ({ saved, folder } = await saveCopies(meta, files, nameOpts));
   }
   if (action === 'post') {
-    const id = Date.now();
-    await dbDo('readwrite', (s) => { s.clear(); return s.put({ id, ts: id, meta, files }); });
-    await chrome.storage.local.set({ pendingHandoff: id });
-    await chrome.tabs.create({ url: targetUrl + '#gongwen-handoff' });
+    const id = await putJob(meta, files);
+    await chrome.tabs.create({ url: `${targetUrl}#gongwen-handoff-${id}` });
   }
   return { ok: true, saved, folder };
 }
 
-async function handleTake() {
-  const { pendingHandoff } = await chrome.storage.local.get('pendingHandoff');
-  if (!pendingHandoff) return { ok: true, files: [] };
-  const rec = await dbDo('readonly', (s) => s.get(pendingHandoff));
-  await dbDo('readwrite', (s) => s.delete(pendingHandoff));
-  await chrome.storage.local.remove('pendingHandoff');
-  if (!rec || Date.now() - rec.ts > MAX_AGE_MS) return { ok: true, files: [], expired: !!rec };
-  return { ok: true, files: rec.files, meta: rec.meta };
+// 有編號就只拿那一份，拿不到也不換別份；沒有編號（登入校網後網址變了）才拿最近按的那一份
+function handleTake(msg) {
+  return inTurn(async () => {
+    const asked = Number(msg && msg.id) || 0;
+    const { pendingHandoff } = await chrome.storage.local.get('pendingHandoff');
+    const latest = await refreshPending();
+    const id = asked || latest;
+    const rec = id && await dbDo('readonly', (s) => s.get(id));
+    if (!rec) {
+      const want = asked || pendingHandoff;
+      const expired = !!want && Date.now() - want > MAX_AGE_MS;
+      return { ok: true, files: [], expired, taken: !!asked && !expired };
+    }
+    await dbDo('readwrite', (s) => s.delete(id));
+    await refreshPending();
+    return { ok: true, files: rec.files, meta: rec.meta };
+  });
 }
 
 // 決行公文「🗄 歸檔」最後的「確定」：公文系統按下後要開 localhost:61161 的簽章小視窗讀憑證卡，
@@ -777,7 +812,7 @@ if (chrome.tabs && chrome.tabs.onUpdated) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const job = msg && msg.type === 'GW_OPEN_OPTIONS' ? openOptions(msg.fix)
     : msg && msg.type === 'GW_HANDOFF' ? handleHandoff(msg)
-    : msg && msg.type === 'GW_TAKE' ? handleTake()
+    : msg && msg.type === 'GW_TAKE' ? handleTake(msg)
       : msg && msg.type === 'GW_PREPARE_EMAIL' ? prepareEmail(msg)
         : msg && msg.type === 'GW_SAVE_EMAIL_FILES' ? saveEmailFiles(msg)
           : msg && msg.type === 'GW_EMAIL_FROM_TEXT' ? emailFromText(msg)
