@@ -111,6 +111,7 @@ flowchart LR
 |---|---|---|
 | 桃園市 | 本專案 | 阿凱老師 |
 | 新北市 | [新北版・公務雲 SPEED 簽辦、會辦、判存、Gmail 與 RPage 校網（ntpc-gongwen-autofill）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill)｜[安裝與下載](https://github.com/waibaba-fifi/ntpc-gongwen-autofill#%E5%AE%89%E8%A3%9D%E8%88%87%E8%A8%AD%E5%AE%9A) | [@waibaba-fifi](https://github.com/waibaba-fifi) |
+| 新竹市 | [新竹市版・ODIS／EDMS 簽辦、會辦、歸檔、紅綠燈快篩與 NSS 校網公告（feat/hsinchu-city）](https://github.com/hhjht11005-ZJ/tw-school-gongwen-autofill/tree/feat/hsinchu-city)｜[安裝與下載](https://github.com/hhjht11005-ZJ/tw-school-gongwen-autofill/blob/feat/hsinchu-city/docs/HSINCHU-INSTALL.md) | [@hhjht11005-ZJ](https://github.com/hhjht11005-ZJ) |
 | 臺中市 | [臺中版・ODIS／EDMS 簽辦、會辦、歸檔與校務系統公告（taichung）](https://github.com/jung915st/tw-school-gongwen-autofill/tree/taichung)｜[安裝與下載](https://github.com/jung915st/tw-school-gongwen-autofill/blob/taichung/taichung/README.md) | [@jung915st](https://github.com/jung915st) |
 | 彰化縣 | [彰化版・ODIS／EDMS 簽辦、會辦、歸檔、轉寄、校網公告與教育處公告轉校網（changhua）](https://github.com/hspsICT/tw-school-gongwen-autofill/tree/changhua)｜[安裝與下載](https://github.com/hspsICT/tw-school-gongwen-autofill/blob/changhua/changhua/README.md) | [@hspsICT](https://github.com/hspsICT) |
 | 高雄市 | [高雄版・第三代公文系統簽辦、核稿會辦意見、批次存查與 SWeb 校網（feat/kaohsiung）](https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung)｜[安裝與下載](https://github.com/sj115566/tw-school-gongwen-autofill/blob/feat/kaohsiung/docs/KAOHSIUNG-INSTALL.md) | [@sj115566](https://github.com/sj115566) |
@@ -127,7 +128,7 @@ flowchart LR
 
 | 機關 | 版本 | 維護者 |
 |---|---|---|
-| 臺南市政府警察局 | [警察局版・SPEED30／DocNet 簽、便簽、函範本、智慧列印、專案管制與批次作業中心（Gongwen-Autofill-Extension）](https://github.com/lianghao02/Gongwen-Autofill-Extension)｜[安裝與下載](https://github.com/lianghao02/Gongwen-Autofill-Extension#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B%E4%B8%8B%E8%BC%89%E5%8D%B3%E7%94%A8) | [@lianghao02](https://github.com/lianghao02) |
+| 臺南市政府警察局 | [警察局版・SPEED30／DocNet 簽、便簽、函範本、智慧列印、專案管制與批次作業中心（Gongwen-Autofill-Extension）](https://github.com/lianghao02/Gongwen-Autofill-Extension)｜[安裝與下載](https://github.com/lianghao02/Gongwen-Autofill-Extension#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B%E5%AE%89%E8%A3%9D%E5%8D%B3%E7%94%A8) | [@lianghao02](https://github.com/lianghao02) |
 
 > 這個版本只適用該機關的公文系統，由維護者自行開發，本專案沒有實測。
 
@@ -212,7 +213,7 @@ A：不會。所有 PDF 解析、關鍵字範本推薦、無障礙 HTML 轉換�
 A：絕不會自動按儲存或發布。「送校網」只會填好符合 WCAG 2.2 無障礙格式的公告草稿、自動辨識附件 PDF 標題並提醒過期活動（榮譽榜永不自動勾選），發布前由承辦人親自核對確認。
 
 **Q：桃園以外的縣市（如高雄、臺南、新北、臺中、臺北）怎麼使用？**
-A：各縣市公文系統網址與表單結構不同，不能直接安裝桃園版；請先查看上方「各縣市版本」（目前已有新北版、臺中版、彰化版、高雄版、三套臺南版與屏東版由在地夥伴維護）。尚未有版本的縣市可 Fork 本專案，沿用超過 60% 全台通用的 PDF 解析與無障礙轉檔核心，照 `docs/ADAPTATION-GUIDE.md` 對接貴縣市系統。
+A：各縣市公文系統網址與表單結構不同，不能直接安裝桃園版；請先查看上方「各縣市版本」（目前已有新北版、新竹市版、臺中版、彰化版、高雄版、三套臺南版與屏東版由在地夥伴維護）。尚未有版本的縣市可 Fork 本專案，沿用超過 60% 全台通用的 PDF 解析與無障礙轉檔核心，照 `docs/ADAPTATION-GUIDE.md` 對接貴縣市系統。
 
 **Q：校網不是 XOOPS 或 NSS，也能用無障礙轉檔嗎？**
 A：可以。使用面板內的「`</>` 複製無障礙 HTML」或「📋 複製內文」，即可把解析完成的無障礙格式直接貼到任意校網編輯器。
