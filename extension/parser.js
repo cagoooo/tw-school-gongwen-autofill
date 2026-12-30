@@ -1335,12 +1335,14 @@
     const prefix = speedPrefix(spdRaw);
     const coreTitle = (obj.subject ? buildTitle(obj) : '') || meta.subject || '公文轉知';
     const subject = `${prefix}${coreTitle}`.trim();
+    // 紙本掃描的公文讀不到發文日期，借用的是公文清單上的收文日期，不能標成發文日期
+    const dateText = obj.date ? `發文日期：${obj.date}` : (meta.date ? `收文日期：${meta.date}` : '');
     const lines = [];
     lines.push('各位同仁好：');
     lines.push('');
     if (obj.subject || meta.subject) lines.push(`主旨：${obj.subject || meta.subject}`);
     if (obj.agency || meta.agency) lines.push(`發文機關：${obj.agency || meta.agency}`);
-    if (obj.date || meta.date) lines.push(`發文日期：${obj.date || meta.date}`);
+    if (dateText) lines.push(dateText);
     if (obj.docNo) lines.push(`發文字號：${obj.docNo}`);
     if (spdRaw) lines.push(`速別：${spdRaw}`);
     const bodySecs = (obj.sectionOrder || []).filter((k) => k !== '主旨');
@@ -1372,7 +1374,7 @@
     if (obj.subject || meta.subject) htmlParts.push(`<p><strong>主旨：</strong>${esc(obj.subject || meta.subject)}</p>`);
     const infoBits = [];
     if (obj.agency || meta.agency) infoBits.push(`發文機關：${esc(obj.agency || meta.agency)}`);
-    if (obj.date || meta.date) infoBits.push(`發文日期：${esc(obj.date || meta.date)}`);
+    if (dateText) infoBits.push(esc(dateText));
     if (obj.docNo) infoBits.push(`發文字號：${esc(obj.docNo)}`);
     if (spdRaw) infoBits.push(`速別：${esc(spdRaw)}`);
     if (infoBits.length) htmlParts.push(`<p style="color:#475569;font-size:13.5px;">${infoBits.join('｜')}</p>`);

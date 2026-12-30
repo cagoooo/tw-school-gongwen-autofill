@@ -88,6 +88,22 @@ test('轉寄 Email：過濾操作手冊干擾檔與標示速別', () => {
   assert.deepStrictEqual(draft.skipped, ['文書編輯處理操作手冊.pdf']);
 });
 
+test('轉寄信的日期：公文上讀到的標發文日期，借用清單的標收文日期', () => {
+  const list = { docNo: '1150009999', date: '115/10/28', subject: '為貴校校舍工程應設置公共藝術一案，請查照。', agency: '虛構機關' };
+  const both = (d) => [d.plainBody, d.htmlBody];
+  for (const g of [null, { subject: '', date: '' }]) { // 紙本掃描：PDF 讀不到文字
+    for (const t of both(P.buildEmailDraft(g, list))) {
+      assert.ok(t.includes('收文日期：115/10/28'), t);
+      assert.ok(!t.includes('發文日期'), t);
+    }
+  }
+  for (const t of both(P.buildEmailDraft({ subject: list.subject, date: '中華民國115年10月14日' }, list))) {
+    assert.ok(t.includes('發文日期：中華民國115年10月14日'), t);
+    assert.ok(!t.includes('收文日期') && !t.includes('115/10/28'), t);
+  }
+  for (const t of both(P.buildEmailDraft(null, { ...list, date: '' }))) assert.ok(!/[收發]文日期/.test(t), t);
+});
+
 test('寫信網址不超過上限，放不下時一步一步減少內容', () => {
   globalThis.GW_EDITION = { defaults: { configured: true, templates: [], classes: [] } };
   delete require.cache[require.resolve('../extension/sign-templates.js')];
