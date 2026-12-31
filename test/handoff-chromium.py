@@ -149,11 +149,16 @@ def main():
                             {'createUrl': url, 'saveCopy': False, 'gwConfig': {'title': '資訊組長', 'createUrl': url, **conf}})
 
             def press(*ks, act='post'):
-                """在清單上接連按下去，回傳外掛開的校網網址"""
-                lst.evaluate("([nos, act]) => nos.forEach((no) => document.querySelector(`#r${no} .gw-btn.${act}`).click())", [[DOCS[k][0] for k in ks], act])
+                """在清單上接連按下去，照 ks 的順序回傳每一份的校網網址
+
+                兩份同時處理，哪一份先開好不一定（2026-12-31 GitHub 上乙先開好），所以用網址編號對暫存區裡的文號，不看先後"""
                 urls = lambda: sw.evaluate('() => self.__opened')
-                until(lambda: len(urls()) >= len(ks))
-                return urls()
+                n = len(urls())
+                lst.evaluate("([nos, act]) => nos.forEach((no) => document.querySelector(`#r${no} .gw-btn.${act}`).click())", [[DOCS[k][0] for k in ks], act])
+                until(lambda: len(urls()) >= n + len(ks))
+                who = sw.evaluate("async () => Object.fromEntries((await dbDo('readonly', (s) => s.getAll())).map((r) => [r.id, r.meta.docNo]))")
+                own = {BY_NO.get(who.get(u.rsplit('-', 1)[-1])): u for u in urls()[n:]}
+                return [own.get(k, '') for k in ks]
 
             def jobs():
                 return sw.evaluate("() => dbDo('readonly', (s) => s.getAllKeys())")
@@ -197,9 +202,9 @@ def main():
             check('另一份還在，留給它自己的分頁', got == '乙', got)
 
             reset()
-            press('甲', '乙')
+            newest = [k for _, k in sorted(zip(press('甲', '乙'), '甲乙'), reverse=True)]  # 編號就是送到的時間
             got = [panel(visit(NEW + '#gongwen-handoff')) for _ in range(3)]
-            check('網址上的編號不見時，先拿最近按的，每份只拿一次', got[:2] == ['乙', '甲'] and '沒有等待中' in got[2], got)
+            check('網址上的編號不見時，先拿最近送到的，每份只拿一次', got[:2] == newest and '沒有等待中' in got[2], got)
 
             reset()
             urls = press('甲', '乙')
