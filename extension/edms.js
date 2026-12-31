@@ -166,6 +166,13 @@
       .tpl.rv { background: #f5f3ff; border-color: #ddd6fe; }
       .tpl.rv:hover { background: #ede9fe; border-color: #7c3aed; }
       .cls { flex: none; display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; font-size: 13px; }
+      .typed { flex: none; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid #e2eee4; }
+      .typed[hidden] { display: none; }
+      .typed-go { display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 7px 9px; border: 1px solid #93c5fd; background: #eff6ff; color: #1e3a8a; font-weight: 700; border-radius: 8px; transition: background .12s ease, border-color .12s ease; }
+      .typed-go:hover { background: #dbeafe; border-color: #2563eb; }
+      .typed-go small { display: block; color: #334155; font-size: 12px; font-weight: 400; }
+      .typed label { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 13px; }
+      .typed-level { font: inherit; padding: 2px 6px; border: 1px solid #c9d8cd; border-radius: 6px; background: #fff; color: inherit; }
       .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px;
         scrollbar-width: thin; scrollbar-color: #86b898 #edf4ef; }
       .list::-webkit-scrollbar { width: 7px; }
@@ -207,7 +214,7 @@
       .toast-btn:hover { filter: brightness(1.06); }
       .toast-x { border: 0; background: rgba(255,255,255,.16); color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 13px; flex: none; }
       .toast-x:hover { background: rgba(255,255,255,.28); }
-      button:focus-visible, input:focus-visible { outline: 3px solid #c0392b; outline-offset: 2px; }
+      button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #c0392b; outline-offset: 2px; }
 
       @media (prefers-reduced-motion: reduce) {
         .fab, .guide { animation: none; transition: none; }
@@ -238,6 +245,12 @@
           </div>
           <div class="case-banner" hidden role="status"></div>
           <div class="cls" role="radiogroup" aria-label="檔號"></div>
+          <div class="typed" hidden>
+            <button class="typed-go" type="button">✍ 我自己打好了，接著幫我送<small></small></button>
+            <label>自己打的便簽，決行層級
+              <select class="typed-level"><option>第一層決行</option><option selected>第二層決行</option><option>第三層決行</option></select>
+            </label>
+          </div>
           <div class="list"></div>
           <label class="note"><input type="checkbox" class="auto"> <span class="auto-label">填好後自動傳送（陳核／會辦／核稿，系統會先儲存）</span></label>
           <div class="first-guard" hidden role="status"></div>
@@ -347,6 +360,7 @@
     panel.classList.toggle('open', open);
     fab.setAttribute('aria-expanded', String(open));
     if (open) {
+      syncTypedLevel();
       fabUsedCount += 1;
       applyCalmMode();
       const shouldPersist = fabUsedCount >= 2;
@@ -433,6 +447,22 @@
   let schoolCaseStyle = null; // { style: 'unpadded'|'padded', sample: '1'|'01' }
   let caseStyleDismissed = '';
   let reviewItems = [];
+  // 「我自己打好了，接著幫我送」的決行層級：便簽上已經有就帶同一層，沒有就用上次選的
+  let typedLevel = '第二層決行';
+  function syncTypedLevel() {
+    const found = new Set();
+    for (const d of allSameOriginDocs()) {
+      for (const el of d.querySelectorAll('[id*="決行層級"]')) {
+        for (const m of (el.textContent || '').match(/第[一二三]層決行/g) || []) found.add(m);
+      }
+    }
+    $('.typed-level').value = found.size === 1 ? [...found][0] : typedLevel;
+  }
+  function syncTypedHint() {
+    $('.typed-go small').textContent = $('.auto').checked
+      ? '便簽內容不更動，幫您填檔號、決行層級，存檔後核對對象再送出'
+      : '便簽內容不更動，只幫您填檔號、決行層級，看過再自己存檔傳送';
+  }
   function syncAutoCheckbox() {
     const cb = $('.auto');
     const lbl = $('.auto-label');
@@ -444,6 +474,7 @@
       fg.hidden = !show;
       if (show) fg.textContent = '🔰 首次試跑保護：第 1 份先幫您填好便簽不自動傳送，確認貴校檔號／案次號正確後手動存一次即可（也可自行勾選，成功 1 份後自動恢復勾選）';
     }
+    syncTypedHint();
   }
   function renderCaseStyleBanner() {
     const box = $('.case-banner');
@@ -525,6 +556,7 @@
     }
     syncAutoCheckbox();
     renderCaseStyleBanner();
+    $('.typed').hidden = panelTab !== 'sign' || !globalThis.GW_CONFIGURED; // 會辦／核稿不走這條；沒填過檔號就先去設定
     if (!globalThis.GW_CONFIGURED && !hasReview) {
       fabBadge.textContent = '待設定';
       fabBadge.classList.add('warn');
@@ -787,10 +819,12 @@
       try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (err) { sayReloadNeeded(); }
       return;
     }
-    const b = e.target.closest('.tpl');
+    const typedGo = e.target.closest('.typed-go');
+    const b = typedGo || e.target.closest('.tpl');
     if (!b) return;
     const isRv = b.dataset.rvI !== undefined;
-    const t = isRv ? reviewItems[Number(b.dataset.rvI)] : T[Number(b.dataset.i)];
+    const t = typedGo ? { typed: true, label: '自己打的便簽', text: '', level: $('.typed-level').value }
+      : isRv ? reviewItems[Number(b.dataset.rvI)] : T[Number(b.dataset.i)];
     if (!t) return;
     if (!C.length && !isRv) { // 會辦／核稿只填意見，沒設定常用檔號也能用
       panel.classList.remove('open');
@@ -818,7 +852,11 @@
       firstSignGuardActive = false;
       try { chrome.storage.local.set({ signAutoSend: autoSend }); } catch (err) { /* ignore */ }
     }
-    run({ text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], review: isRv, reviewKind: isRv ? (t.kind || '') : '', label: t.label, fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND });
+    if (typedGo) {
+      typedLevel = t.level;
+      try { chrome.storage.local.set({ signTypedLevel: typedLevel }); } catch (err) { /* ignore */ }
+    }
+    run({ typed: !!t.typed, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], review: isRv, reviewKind: isRv ? (t.kind || '') : '', label: t.label, fileClass: c.cls, caseNo: c.caseNo, autoSend, allowDecisionSend: !!globalThis.GW_ALLOW_DECISION_SEND });
   });
   const autoCb = $('.auto');
   if (autoCb) {
@@ -829,14 +867,16 @@
         firstSignGuardActive = false;
         syncAutoCheckbox();
       }
+      syncTypedHint();
     });
   }
   // 讀取自動傳送記憶、新手安全帶狀態與偵測到的貴校案次號格式
   try {
-    chrome.storage.local.get(['signAutoSend', 'gwSignSuccessCount', 'gwStats', 'gwSchoolCaseStyle', 'gwCaseStyleDismissed']).then((r) => {
+    chrome.storage.local.get(['signAutoSend', 'signTypedLevel', 'gwSignSuccessCount', 'gwStats', 'gwSchoolCaseStyle', 'gwCaseStyleDismissed']).then((r) => {
       const st = r || {};
       firstSignGuardActive = !!(globalThis.GW_FIRST_SIGN_GUARD && globalThis.GW_FIRST_SIGN_GUARD(st));
       savedSignAutoSend = typeof st.signAutoSend === 'boolean' ? st.signAutoSend : !firstSignGuardActive;
+      if (/^第[一二三]層決行$/.test(st.signTypedLevel || '')) typedLevel = st.signTypedLevel;
       if (st.gwSchoolCaseStyle && st.gwSchoolCaseStyle.style) schoolCaseStyle = st.gwSchoolCaseStyle;
       if (typeof st.gwCaseStyleDismissed === 'string') caseStyleDismissed = st.gwCaseStyleDismissed;
       syncAutoCheckbox();
@@ -916,6 +956,7 @@
   let jobDocNo = ''; // 送出後畫面會變成空白首頁、讀不到文號，所以開工時先記下來
   let jobLabel = ''; // 出錯時要告訴設定頁是哪一個範本
   let jobReview = false; // 會辦／核稿意見，不是自己主辦的公文
+  let jobTyped = false; // 便簽是老師自己打的，外掛只接手後面的步驟
   function openFix(fix) {
     try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS', fix }); } catch (e) { /* 擴充功能剛更新 */ }
   }
@@ -925,6 +966,7 @@
     hideGuide(false);
     jobLabel = job.label || '';
     jobReview = !!job.review;
+    jobTyped = !!job.typed;
     jobDocNo = job.docNo || pageDocNo();
     signSending = !!job.autoSend;
     if (signSending) {
@@ -932,7 +974,7 @@
     }
     // 安全護欄：不再寫入重載後盲目自動補存的 pendingSendOnly（避免存檔異常重載時連撞公文系統後端）
     try { chrome.storage.local.remove('pendingSendOnly'); } catch (e) { /* ignore */ }
-    say(job.resend ? `正在打開傳送視窗，便簽不會更動${job.autoSend ? '，核對沒問題就自動送出' : ''}…` : job.sendOnly ? '便簽已存檔，接著自動傳送…' : `填入中：${job.label}（${job.review ? '便簽已有檔號就不更動' : `${job.fileClass ? `檔號 ${job.fileClass}/${job.caseNo}、` : ''}${job.level}`}）${job.autoSend ? '，填好後自動傳送' : ''}…`, false, 0);
+    say(job.resend ? `正在打開傳送視窗，便簽不會更動${job.autoSend ? '，核對沒問題就自動送出' : ''}…` : job.typed ? `便簽內容不更動，正在填檔號和${job.level}${job.autoSend ? '，填好後存檔並自動傳送' : ''}…` : job.sendOnly ? '便簽已存檔，接著自動傳送…' : `填入中：${job.label}（${job.review ? '便簽已有檔號就不更動' : `${job.fileClass ? `檔號 ${job.fileClass}/${job.caseNo}、` : ''}${job.level}`}）${job.autoSend ? '，填好後自動傳送' : ''}…`, false, 0);
     window.postMessage({ type: 'GW_SIGN_FILL', job }, '*');
   }
   // 記下主辦公文送出過（只存在這台電腦、只有文號）：會辦完或被退回又出現在主辦清單時，按鈕才會換成「↩ 續辦」
@@ -1004,6 +1046,9 @@
     if (/PIN 碼/.test(m)) {
       return '\n👉 安全提醒：外掛不讀取也不會儲存密碼，請直接在視窗裡輸入自然人憑證 PIN 碼再按「確定」就完成了';
     }
+    if (steps && steps.includes('內容未更動')) {
+      return '\n👉 檔號和決行層級已經好了，便簽內容沒有更動，確認無誤後可手動完成最後傳送';
+    }
     if (steps && steps.length >= 4) {
       return '\n👉 便簽內容已經先幫您填好，確認無誤後可手動完成最後傳送';
     }
@@ -1018,15 +1063,21 @@
     try { chrome.storage.local.remove('pendingSendOnly'); } catch (e) { /* ignore */ }
     if (ev.data.cancelled) { // 老師在「要不要換掉原本內容」按了取消：不是出錯，也沒有送出
       const note = `↩ ${ev.data.msg}`;
-      say(note, false, 12000, [{ label: '✍ 重新選範本', onClick: () => { toast.classList.remove('show'); setPanelOpen(true); } }]);
+      say(note, false, 12000, jobTyped ? null : [{ label: '✍ 重新選範本', onClick: () => { toast.classList.remove('show'); setPanelOpen(true); } }]);
       try { chrome.storage.local.set({ lastSign: { docNo: jobDocNo || pageDocNo(), ok: false, sent: false, msg: note, ts: Date.now() } }); } catch (e) { /* ignore */ }
       return;
     }
-    const stoppedAt = ev.data.steps.includes('內容') ? '傳送' : ['便簽', '檔號', '決行層級', '內容', '會辦單位'][ev.data.steps.length] || '';
+    const contentOk = ev.data.steps.some((x) => /^內容(?:未更動)?$/.test(x));
+    const stoppedAt = contentOk ? '傳送' : ['便簽', '檔號', '決行層級', '內容', '會辦單位'][ev.data.steps.length] || '';
     const noFileNo = ev.data.steps.includes('檔號未填');
     const ownFileNo = !noFileNo && !ev.data.steps.includes('檔號未更動'); // 檔號是照老師的設定填的
     const filled = ev.data.steps.filter((x) => !/^(便簽|傳送|檔號未填|(?:檔號|決行層級)未更動)$/.test(x)).join('、');
-    const msg = ev.data.ok && !ownFileNo && !ev.data.steps.includes('傳送')
+    const keptNo = ev.data.steps.includes('檔號未更動') ? '（檔號沿用便簽上原本的）' : '';
+    const msg = ev.data.ok && jobTyped
+      ? (ev.data.steps.includes('傳送')
+        ? `✓ 已存檔並送出（${ev.data.msg}），便簽內容沒有更動${keptNo}。`
+        : `✓ 檔號和決行層級好了${keptNo}，便簽內容沒有更動。還沒送出，請檢查後自己按「儲存」與「傳送」。`)
+      : ev.data.ok && !ownFileNo && !ev.data.steps.includes('傳送')
       ? `✓ 已填好便簽：${filled}。${noFileNo ? `檔號還沒填${wantedSend ? '，所以沒有自動傳送' : ''}，請按左側「檔號」選好，` : '檔號和決行層級沒有更動，請檢查後'}再自己按「儲存」與「傳送」。`
       : ev.data.ok
       ? ev.data.steps.includes('傳送')
@@ -1034,7 +1085,7 @@
         : (ev.data.steps.includes('會辦單位')
         ? '✓ 已填好便簽：檔號、決行層級、內容、會辦單位（設定會辦時公文系統已自動存成草稿，尚未傳送）。請檢查內容，有改再按「儲存」，最後自己按「傳送」。'
         : '✓ 已填好便簽：檔號、決行層級、內容。請檢查後自己按「儲存」與「傳送」。')
-      : `✗ 自動${ev.data.steps.includes('內容') ? '傳送' : '填入'}停在「${stoppedAt}」：${ev.data.msg}（已完成：${ev.data.steps.join('、') || '無'}）`;
+      : `✗ 自動${contentOk ? '傳送' : '填入'}停在「${stoppedAt}」：${ev.data.msg}（已完成：${ev.data.steps.join('、') || '無'}）`;
     // 是設定填錯造成的：直接打開「我的設定」停在那一格
     const fix = !ev.data.ok && ev.data.fix;
     if (fix) openFix({ ...fix, tpl: jobLabel });
@@ -1062,7 +1113,8 @@
         } catch (e) { /* ignore */ }
       }
     }
-    try { chrome.storage.local.set({ lastSign: { docNo: jobDocNo || pageDocNo(), ok: !!ev.data.ok, sent, msg, ts: Date.now() } }); } catch (e) { /* ignore */ }
+    const listMsg = jobTyped && sent ? msg.replace(ev.data.msg, ev.data.msg.split(' → ')[0]) : msg; // 清單上不寫對象姓名
+    try { chrome.storage.local.set({ lastSign: { docNo: jobDocNo || pageDocNo(), ok: !!ev.data.ok, sent, msg: listMsg, ts: Date.now() } }); } catch (e) { /* ignore */ }
     if (sent && !jobReview) rememberSent(jobDocNo || pageDocNo());
     if (sent) closeEditorSoon();
   });

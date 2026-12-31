@@ -35,13 +35,15 @@ PAGE = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title
 <div id="side" %(side)s><div class="contentFormat" id="b-file">檔號</div><div class="contentFormat" id="b-level">決行層級</div></div>
 <button type="button" id="b-sign">簽</button>
 <ol id="檔號"><li data-bullet="保存年限：">%(keep)s</li></ol>
-<div><select id="decisionSelector"><option>第二層決行</option></select><span class="ui-selectmenu-button">第二層決行</span></div>
+<div><select id="decisionSelector"><option>第二層決行</option><option>第一層決行</option><option>第三層決行</option></select><span class="ui-selectmenu-button">第二層決行</span>
+<ul class="ui-selectmenu-menu"><li><div>第一層決行</div></li><li><div>第二層決行</div></li><li><div>第三層決行</div></li></ul></div>
 <div id="paper">%(paper)s</div>
 %(flow)s
 <script>
   window.log = { file: 0, save: 0, send: 0 };
   window.levelClicks = 0;
   document.getElementById('b-level').addEventListener('click', () => { window.levelClicks += 1; });
+  for (const li of document.querySelectorAll('.ui-selectmenu-menu li')) li.addEventListener('click', () => { document.getElementById('decisionSelector').value = li.textContent; });
   const paper = document.getElementById('paper');
   const wrap = (el) => el && ({ $: el, setHtml(h) { el.innerHTML = h; }, setText(t) { el.textContent = t; }, getText: () => el.textContent });
   const editor = {
@@ -123,6 +125,7 @@ STATE = """() => ({
   sent: Object.keys(window.__store.gwSentDocs || {}),
   log: window.log,
   level: window.levelClicks,
+  dec: document.getElementById('decisionSelector').value,
   sign: (window.__signs || [])[0] || null,
   toast: (window.__root.querySelector('.toast.show') || {}).innerText || '',
   guard: Number(window.__store.gwSignSuccessCount) > 0 || !!(window.__store.gwStats && window.__store.gwStats.sign > 0),
@@ -152,6 +155,49 @@ def flow(*times):
 
 
 BACK = flow('115/12/29 13:34', '115/12/29 13:39', '115/12/29 15:14')
+
+# 老師自己打好便簽，再按面板上的「✍ 我自己打好了，接著幫我送」（2026-12-31 公開倉 Issue 9）
+TYPED = """([auto, level, allow]) => {
+  const r = window.__root;
+  globalThis.GW_ALLOW_DECISION_SEND = allow;
+  window.__signs = [];
+  r.querySelector('.fab-sign').click();
+  const cb = r.querySelector('.auto');
+  if (cb.checked !== auto) cb.click();
+  const sel = r.querySelector('.typed-level');
+  window.__prefill = sel && sel.value;
+  if (sel && level) { sel.value = level; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  const go = r.querySelector('.typed-go');
+  if (go) go.click();
+}"""
+
+
+async def typed(browser, paper, auto=True, level='', allow=False, accept=True, keep='', tree='', send_to=None, late=''):
+    page = await browser.new_page()
+    asked = []
+
+    async def on_dialog(d):
+        asked.append(d.message)
+        await (d.accept() if accept else d.dismiss())
+
+    page.on('dialog', on_dialog)
+    await page.set_content(PAGE % {'side': '', 'paper': paper, 'keep': keep, 'flow': tree})
+    await page.evaluate(STUB)
+    await page.evaluate('([a, b]) => { window.sendTo = a; window.lateText = b; }', [send_to or BOSS, late])
+    await page.add_script_tag(content=MAIN_JS)
+    await page.add_script_tag(content=EDMS_JS)
+    await page.wait_for_timeout(300)
+    before = await page.evaluate("() => document.getElementById('paper').innerHTML")
+    await page.evaluate(TYPED, [auto, level, allow])
+    try:
+        await page.wait_for_function('() => (window.__signs || []).length > 0', timeout=30000)
+    except Exception:
+        pass  # 等不到就往下，讓檢查印出實際狀態
+    s = await page.evaluate(STATE)
+    s['same'] = before == await page.evaluate("() => document.getElementById('paper').innerHTML")
+    s['prefill'] = await page.evaluate('() => window.__prefill')
+    await page.close()
+    return asked, s
 
 
 async def case(browser, paper, jobs, accept=True, side='', late='', keep='', late_keep='', between='', tree='', send_to=None):
@@ -244,6 +290,23 @@ async def main():
             'gofirst': case(browser, para(HAND), [ONWARD], send_to=BOSS),
             'gofirstno': case(browser, para(HAND), [ONWARD], accept=False, send_to=BOSS),
             'goblank': case(browser, para('&nbsp;'), [ONWARD], send_to=BOSS),
+            't_go': typed(browser, para(HAND)),
+            't_hold': typed(browser, para(HAND), auto=False),
+            't_list': typed(browser, para('擬：<ol class="rootlist"><li>職將報名參加研習</li><li>敬會人事主任</li></ol>')),
+            't_split': typed(browser, para('&nbsp;') + para(HAND, first=False)),
+            't_keep': typed(browser, para(HAND), keep='10'),
+            't_blank': typed(browser, para('&nbsp;')),
+            't_level': typed(browser, para(HAND), level='第一層決行', send_to=['陳核', '校長王小明']),
+            't_prefill': typed(browser, para(HAND), auto=False, tree='<span id="決行層級">第三層決行</span>'),
+            't_change': typed(browser, para(HAND), late='換成別的內容'),
+            't_back': typed(browser, para(HAND), tree=BACK),
+            't_backno': typed(browser, para(HAND), tree=BACK, accept=False),
+            't_boss': typed(browser, para(HAND), level='第二層決行', send_to=['陳核', '校長王小明']),
+            't_return': typed(browser, para(HAND), send_to=['退回', '教務主任王小明']),
+            't_nobody': typed(browser, para(HAND), send_to=['陳核', '']),
+            't_dec': typed(browser, para(HAND), send_to=['決行', '教務主任王小明']),
+            't_decok': typed(browser, para(HAND), allow=True, keep='10', level='第二層決行', send_to=['決行', '教務主任王小明']),
+            't_dectop': typed(browser, para(HAND), allow=True, level='第一層決行', send_to=['決行', '教務主任王小明']),
             'sent': case(browser, para('&nbsp;'), [SIMPLE], between=SENT_MSG),
             'rvsent': case(browser, para('&nbsp;'), [REVIEW], between=SENT_MSG),
         }
@@ -348,6 +411,40 @@ async def main():
     check('勾了自動傳送但便簽是空的 → 不問也不送', not asked and s['log'] == zero and s['ok'] == 0 and '還沒簽辦過' in s['toast'], [asked, s])
     check('主辦公文送出後 → 記下文號，回來時清單才認得', done['sent'][0][1]['sentAfter'] == ['1150007509'], done['sent'][0][1])
     check('會辦意見送出 → 不記（受會公文不會回到主辦清單）', done['rvsent'][0][1]['sentAfter'] == [], done['rvsent'][0][1])
+
+    # 自己手打的便簽，外掛只接手後面的步驟（公開倉 Issue 9）
+    asked, s = done['t_go']
+    check('自己打好，勾著自動傳送 → 填檔號、選決行層級、存檔、傳送各一次，不多問', not asked and s['log'] == {'file': 1, 'save': 1, 'send': 1} and s['level'] == 1 and s['ok'] == 1 and not s['err'], [asked, s])
+    check('自己打好 → 便簽一個字都沒動', s['paper'] == HAND and s['same'], s)
+    check('自己打好送出 → 清單顯示已送出，並記下文號', s['sign'] and s['sign']['ok'] is True and s['sign']['sent'] is True and s['sent'] == ['1150007509'], s)
+    check('自己打好送出 → 清單那一列不寫對象姓名', s['sign'] and '王小明' not in s['sign']['msg'], s['sign'])
+    asked, s = done['t_hold']
+    check('自己打好，沒勾自動傳送 → 只填檔號和決行層級，不存檔也不傳送', s['log'] == {'file': 1, 'save': 0, 'send': 0} and s['level'] == 1 and s['same'] and s['sign'] and s['sign']['sent'] is False, s)
+    check('自己打好，沒勾自動傳送 → 說明內容沒動、還沒送出', '內容沒有更動' in s['toast'] and '「傳送」' in s['toast'] and not s['err'], s['toast'])
+    asked, s = done['t_list']
+    check('自己打的是「一、二、」項次 → 項次結構也不變', s['ok'] == 1 and s['same'], s)
+    asked, s = done['t_split']
+    check('字打在換行後的第二段 → 不會當成空白', s['ok'] == 1 and s['same'], s)
+    asked, s = done['t_keep']
+    check('便簽已經選過檔號 → 沿用不更動，其他照做，並說明檔號沿用', s['log'] == {'file': 0, 'save': 1, 'send': 1} and s['level'] == 1 and s['ok'] == 1 and '檔號沿用' in s['toast'], s)
+    asked, s = done['t_blank']
+    check('便簽是空的 → 停下來，檔號、決行層級、存檔、傳送都不做', s['log'] == zero and s['level'] == 0 and s['ok'] == 0 and s['err'] and '便簽還是空的' in s['toast'], s)
+    asked, s = done['t_level']
+    check('決行層級照老師選的填', s['dec'] == '第一層決行' and s['ok'] == 1, s)
+    asked, s = done['t_prefill']
+    check('便簽上已經有決行層級 → 面板先帶出同一層，不會改成別的', s['prefill'] == '第三層決行' and s['dec'] == '第三層決行', s)
+    asked, s = done['t_change']
+    check('填檔號時便簽內容變了 → 停下來，不存檔也不傳送', s['log'] == {'file': 1, 'save': 0, 'send': 0} and s['err'] and '不一樣' in s['toast'] and s['sign'] and s['sign']['sent'] is False, s)
+    asked, s = done['t_back']
+    check('已經送出去簽核過的公文 → 先問一次，按「確定」才接著送', len(asked) == 1 and '會辦' in asked[0] and '退回' in asked[0] and s['ok'] == 1 and s['same'], [asked, s])
+    asked, s = done['t_backno']
+    check('已經送出去簽核過，按「取消」→ 什麼都不做，不當成出錯', len(asked) == 1 and s['log'] == zero and s['level'] == 0 and s['ok'] == 0 and not s['err'] and '沒有送出' in s['toast'], [asked, s])
+    for key, name, hint in (('t_boss', '第二層決行，對象卻是校長', '校長'), ('t_return', '傳送方式是退回', '退回'), ('t_nobody', '傳送對象空白', '傳送對象是空的'),
+                            ('t_dec', '傳送方式是決行，沒開自動決行', '決行'), ('t_dectop', '開了自動決行，但選的是第一層', '第二層決行')):
+        asked, s = done[key]
+        check(f'自己打好：{name} → 停下來不代按', s['log']['send'] == 1 and s['ok'] == 0 and s['err'] and hint in s['toast'] and s['sign'] and s['sign']['sent'] is False and not s['sent'], s)
+    asked, s = done['t_decok']
+    check('自己打好：開了自動決行、選第二層，檔號沿用也照樣送出', s['ok'] == 1 and s['log']['file'] == 0, s)
 
     print('\n'.join(t for _, t in results))
     sys.exit(0 if all(ok for ok, _ in results) else 1)

@@ -740,6 +740,32 @@
     throw Object.assign(new Error('已取消：便簽原本的內容沒有改動，也沒有送出。會辦完成的話，按上方「傳送」往下送就好'), { gwCancelled: true });
   }
 
+  // 老師自己打好便簽，只要外掛接手後面的步驟：填檔號（便簽上已經有就沿用）→ 決行層級 → 內容一個字都不動。
+  // 回傳檔號是不是沿用便簽上的；存檔和傳送由呼叫的地方接著做
+  async function fillAroundTyped(job, steps) {
+    await waitFor(() => signText(), 3000);
+    const typed = signText();
+    if (!typed) throw new Error('這份公文的便簽還是空的，請先把便簽打好再按這顆按鈕（檔號和決行層級都沒有更動，也沒有送出）');
+    if (await waitFor(() => signedCount() >= 2, 1500)
+      && !window.confirm('這份公文已經送出去簽核過，現在又回到您手上\n\n● 被退回，便簽已經改好：按「確定」，會接著填檔號、決行層級' + (job.autoSend ? '，核對後自動送出' : '')
+        + '\n● 會辦已經完成：按「取消」，再按上方「傳送」往下送就好')) {
+      throw Object.assign(new Error('已取消：便簽、檔號和決行層級都沒有更動，也沒有送出'), { gwCancelled: true });
+    }
+    await ensureSign(); steps.push('便簽');
+    // 檔號可能晚一點才載入；跟外掛剛填的一樣就照面板上選的更新，不一樣就是老師自己選好的
+    if (ourFileNo === null || fileNoText() !== ourFileNo) await waitFor(() => keepYear() !== '', 1500);
+    const keepNo = !!keepYear() && (ourFileNo === null || fileNoText() !== ourFileNo);
+    if (keepNo) steps.push('檔號未更動');
+    else {
+      if (!job.fileClass) throw needFix('還沒設定檔號：請到擴充功能「我的設定」填寫', 'cls');
+      await setFileNo(job.fileClass, job.caseNo || '01'); steps.push('檔號');
+    }
+    await setLevel(job.level || '第二層決行'); steps.push('決行層級');
+    if (signText() !== typed) throw new Error('便簽內容和剛才不一樣，為避免送錯已先停下，還沒存檔也還沒送出。請看一下便簽，沒問題再按一次');
+    steps.push('內容未更動');
+    return keepNo;
+  }
+
   // 4. 內容：便簽的「不分段有項次」段落
   async function setContent(text) {
     const e = window.CKEDITOR && window.CKEDITOR.instances && window.CKEDITOR.instances.editor1;
@@ -1228,7 +1254,9 @@
       await waitFor(() => !inPostBack(window), 8000);
       await sleep(1000);
     };
-    const check = (evn, user) => checkSendSignTarget(evn, user, job, job && job.fileNoKept ? paperLevel() : readCurrentLevel());
+    // 自己打的便簽就算沿用檔號，決行層級還是照老師在面板上選的填
+    const levelKept = !!(job && job.fileNoKept && !job.typed);
+    const check = (evn, user) => checkSendSignTarget(evn, user, { ...job, fileNoKept: levelKept }, levelKept ? paperLevel() : readCurrentLevel());
     for (;;) {
       // 前面幾步（會辦單位、檔號）可能還在跟伺服器來回，等系統完全閒置再存，避免競態
       await waitFor(() => !inPostBack(window), 8000);
@@ -1341,6 +1369,8 @@
       preflightGuard();
       if (job.sendOnly) {
         steps.push('便簽', '檔號', '決行層級', '內容'); // 頁面存檔後重新載入，接著只做傳送
+      } else if (job.typed) {
+        keepNo = await fillAroundTyped(job, steps);
       } else {
         let approved = '';
         let asked = !!job.review; // 受會／會核本來就有別人簽過，不用問
