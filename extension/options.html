@@ -343,6 +343,10 @@ a.theme-btn { text-decoration: none; display: inline-flex; align-items: center; 
             <input type="checkbox" id="allow-decision-send">
             <span>允許「決行」時自動傳送（<b>處室主任專用</b>，預設關閉）<small>已預設支援「陳核／會辦／核稿」自動傳送；勾選後，「傳送方式」已經是「決行」而且便簽是第二層決行時，也會自動按確定。外掛不會幫您把「陳核」改成「決行」：便簽是第二層或第三層決行、對象卻是校長時，會先停下來讓您確認。「退回」永遠不自動送出</small></span>
           </label>
+          <label class="opt-chk">
+            <input type="checkbox" id="batch-review">
+            <span>顯示「✍ 批次核稿」（<b>處室主任專用・試用</b>，預設關閉）<small>自己處室陳核上來的公文，看過後可以一次勾選，填入同一句核稿意見並逐件傳送。請先選好上面的「處室」，外掛才認得哪些是自己處室的公文。第一次先選 1 件試跑，成功後才能一次選多件；每一件都確認送出才會開下一件，有疑慮就停下來。瀏覽器若擋下第二件的視窗，請點網址列右邊的封鎖圖示，選「一律允許」彈出式視窗</small></span>
+          </label>
         </div>
         <div class="opt-box">
           <b>公文清單顯示哪些按鈕（讓版面更清爽）</b>
@@ -397,7 +401,7 @@ a.theme-btn { text-decoration: none; display: inline-flex; align-items: center; 
 
       <section class="card" id="sec-rv" aria-labelledby="h-rv">
         <h2 id="h-rv"><span class="no rv" aria-hidden="true">✍</span>我的會辦／核稿意見（選填）</h2>
-        <p class="hint">受會、會核公文列上紫色「✍ 會辦」選單裡的意見（承辦人收到受會公文或主任核稿都能用）。跟上面的擬辦範本分開放，自己承辦的範本就不會混在一起。便簽已經有檔號時，檔號和決行層級都不更動，只填意見。</p>
+        <p class="hint">受會、會核公文列上紫色按鈕選單裡的意見：別的處室會辦來的顯示「✍ 會辦」，自己處室陳核上來的顯示「✍ 核稿」（要先選好「處室」）。跟上面的擬辦範本分開放，自己承辦的範本就不會混在一起。便簽已經有檔號時，檔號和決行層級都不更動，只填意見。</p>
         <label class="opt-chk">
           <input type="checkbox" id="review-on">
           <span><b>紫色「✍ 會辦」選單只顯示我在這一區設定的意見</b><small>打勾後會先帶出原本的四個意見，可以改、可以刪、可以加。「填好後自動傳送」一樣預設不勾，讓您看過再送</small></span>
@@ -532,6 +536,7 @@ a.theme-btn { text-decoration: none; display: inline-flex; align-items: center; 
         </h3>
         <div id="env-check-result" hidden style="margin:6px 0 10px;padding:8px 11px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:var(--fs-xs);white-space:pre-line"></div>
         <ul>
+          <li><b>2.0.8 主任核稿更好找，還可以批次核稿</b>：設定頁選好「處室」後，自己處室陳核上來的公文，紫色按鈕會改成「✍ 核稿」，核稿意見排在最前面。公文多的主任可以在設定頁打開「✍ 批次核稿」（試用，預設關閉），看過內容再勾選，逐件填入意見並傳送，有疑慮就停下來</li>
           <li><b>2.0.7 「直接往下送」會自動送出</b>：勾著「填好後自動傳送」時，核對傳送方式是「陳核」、有傳送對象、PIN 碼也記住了，就自動按「確定」；系統又帶出「會辦」「退回」「決行」，或第二層決行卻要送校長時，會停下來說明原因。想自己看過再送，取消勾選就好</li>
           <li><b>2.0.6 「直接往下送」移到選單最上面</b>：範本多的老師不用再捲到最下面找，按「✍ 簽辦」第一顆就是</li>
           <li><b>2.0.5 會辦回來的公文可以「直接往下送」</b>：其他處室會辦完、又回到您手上的主辦公文，便簽不用重寫，按「📤 直接往下送」會幫您打開傳送視窗，看過對象再自己按「確定」；用外掛自動送出過的公文回來時，按鈕會變成「↩ 續辦」。這種公文若再選範本，會先問過才換，不會不小心重送會辦</li>

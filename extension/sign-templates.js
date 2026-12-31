@@ -122,6 +122,7 @@
   root.GW_UI_BUTTONS = normUiButtons(D.uiButtons);
   root.GW_EMAIL_GROUPS = normEmailGroups(D.emailGroups);
   root.GW_ALLOW_DECISION_SEND = !!D.allowDecisionSend;
+  root.GW_BATCH_REVIEW = false; // 批次核稿：處室主任自己打開才有
   root.GW_NORM_EMAIL_GROUPS = normEmailGroups;
   root.GW_NORM_EMAIL_LIST = normalizeEmailList;
 
@@ -247,14 +248,16 @@
     if (cfg && cfg.uiButtons) root.GW_UI_BUTTONS = normUiButtons(cfg.uiButtons);
     if (cfg && Array.isArray(cfg.emailGroups)) root.GW_EMAIL_GROUPS = normEmailGroups(cfg.emailGroups);
     if (cfg && typeof cfg.allowDecisionSend === 'boolean') root.GW_ALLOW_DECISION_SEND = cfg.allowDecisionSend;
+    if (cfg) root.GW_BATCH_REVIEW = cfg.batchReview === true;
     if (cfg) root.GW_REVIEW_TEMPLATES = normReviewTemplates(cfg.reviewTemplates);
+    // 只核稿、沒填檔號的主任也要認得自己的處室
+    if (cfg) root.GW_PROFILE = { office: cfg.office || '', title: cfg.title || '' };
     const ok = !!(cfg && Array.isArray(cfg.templates) && cfg.templates.length && Array.isArray(cfg.classes) && cfg.classes.length);
     if (!ok) {
       // 只收受會公文的老師可以只存會辦意見、不填檔號；原本有填、後來刪光的，也不能繼續用舊檔號
       if (cfg && Array.isArray(cfg.classes) && !cfg.classes.length) { classes.length = 0; root.GW_CONFIGURED = false; }
       return;
     }
-    root.GW_PROFILE = { office: cfg.office || '', title: cfg.title || '' };
     templates.splice(0, templates.length, ...cfg.templates.map((t) => normTemplate(t)).filter((t) => t.label && t.text));
     classes.splice(0, classes.length, ...cfg.classes.map((c) => ({
       cls: String(c.cls || '').trim(), name: String(c.name || '').trim(), caseNo: String(c.caseNo || '01').trim() || '01',

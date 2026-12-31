@@ -113,6 +113,7 @@
     appendFileType: !!DEF.appendFileType, includeDocNoInMain: !!DEF.includeDocNoInMain,
     saveFolderFormat: normSaveFolderFormat(DEF.saveFolderFormat),
     allowDecisionSend: !!DEF.allowDecisionSend,
+    batchReview: false,
     uiButtons: normUiBtns(DEF.uiButtons),
     emailGroups: rawEmailGroups(DEF.emailGroups),
     classes: (DEF.classes && DEF.classes.length ? DEF.classes : [{ cls: '', name: '', caseNo: '01' }]).map((c) => ({ ...c })),
@@ -594,6 +595,7 @@
     if ($('#include-docno-main')) $('#include-docno-main').checked = !!cfg.includeDocNoInMain;
     if ($('#save-folder-format')) $('#save-folder-format').value = normSaveFolderFormat(cfg.saveFolderFormat);
     if ($('#allow-decision-send')) $('#allow-decision-send').checked = !!cfg.allowDecisionSend;
+    if ($('#batch-review')) $('#batch-review').checked = !!cfg.batchReview;
     const btns = normUiBtns(cfg.uiButtons);
     for (const k of Object.keys(DEF_UI_BTNS)) {
       const box = $('#btn-show-' + k);
@@ -785,6 +787,7 @@
               appendFileType: !!next.appendFileType, includeDocNoInMain: !!next.includeDocNoInMain,
               saveFolderFormat: normSaveFolderFormat(next.saveFolderFormat),
               allowDecisionSend: !!next.allowDecisionSend,
+              batchReview: !!next.batchReview,
               uiButtons: normUiBtns(next.uiButtons),
               emailGroups: rawEmailGroups(next.emailGroups),
               classes: (next.classes || []).map((c) => ({ ...c })),
@@ -830,6 +833,7 @@
       includeDocNoInMain: !!cfg.includeDocNoInMain,
       saveFolderFormat: normSaveFolderFormat(cfg.saveFolderFormat),
       allowDecisionSend: !!cfg.allowDecisionSend,
+      batchReview: !!cfg.batchReview,
       uiButtons: normUiBtns(cfg.uiButtons),
       emailGroups: normEmailGroups(cfg.emailGroups),
       classes: cfg.classes.map((c) => ({ cls: c.cls.trim(), name: c.name.trim(), caseNo: (c.caseNo || '01').trim() || '01' })).filter((c) => c.cls),
@@ -980,6 +984,7 @@
           appendFileType: !!v.appendFileType, includeDocNoInMain: !!v.includeDocNoInMain,
           saveFolderFormat: normSaveFolderFormat(v.saveFolderFormat),
           allowDecisionSend: !!v.allowDecisionSend,
+          batchReview: !!v.batchReview,
           uiButtons: normUiBtns(v.uiButtons),
           emailGroups: rawEmailGroups(v.emailGroups),
           classes: v.classes.map((c) => ({ cls: String(c.cls || ''), name: String(c.name || ''), caseNo: String(c.caseNo || '01') })),
@@ -1417,6 +1422,7 @@
   if ($('#include-docno-main')) $('#include-docno-main').addEventListener('change', (e) => { cfg.includeDocNoInMain = e.target.checked; touch(); });
   if ($('#save-folder-format')) $('#save-folder-format').addEventListener('change', (e) => { cfg.saveFolderFormat = normSaveFolderFormat(e.target.value); touch(); });
   if ($('#allow-decision-send')) $('#allow-decision-send').addEventListener('change', (e) => { cfg.allowDecisionSend = e.target.checked; touch(); });
+  if ($('#batch-review')) $('#batch-review').addEventListener('change', (e) => { cfg.batchReview = e.target.checked; touch(); });
   for (const k of Object.keys(DEF_UI_BTNS)) {
     const elChk = $('#btn-show-' + k);
     if (elChk) {
@@ -1667,6 +1673,7 @@
       appendFileType: !!saved.appendFileType, includeDocNoInMain: !!saved.includeDocNoInMain,
       saveFolderFormat: normSaveFolderFormat(saved.saveFolderFormat),
       allowDecisionSend: !!saved.allowDecisionSend,
+      batchReview: !!saved.batchReview,
       uiButtons: normUiBtns(saved.uiButtons),
       emailGroups: rawEmailGroups(saved.emailGroups),
       classes: (saved.classes || []).map((c) => ({ ...c })),
