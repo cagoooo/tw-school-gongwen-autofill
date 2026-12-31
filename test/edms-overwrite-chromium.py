@@ -50,7 +50,7 @@ PAGE = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title
     createRange: () => ({ moveToElementEditEnd() {}, select() {} }),
   };
   window.CKEDITOR = { instances: { editor1: editor } };
-  window.$find = (id) => id === 'menu' && { findItemByText: (t) => (t !== '儲存' && t !== '傳送' ? null : {
+  window.$find = (id) => id === 'menu' && { findItemByText: (t) => ((t !== '儲存' && t !== '傳送') || (t === '傳送' && window.okPressed) ? null : {
     get_visible: () => true, get_enabled: () => true,
     click() { if (t === '儲存') log.save += 1; if (t === '傳送') { log.send += 1; if (window.sendTo) openSendWin(); } } }) };
   // 模擬「線上簽核傳送」視窗：方式和對象由公文系統帶入，記下「確定」有沒有被按
@@ -58,9 +58,12 @@ PAGE = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title
   const openSendWin = () => {
     const f = document.createElement('iframe');
     f.srcdoc = `<input id="rcbcEVN_NAME_Input" value="${window.sendTo[0]}"><input id="rcbcUSER_NAME_Input" value="${window.sendTo[1]}">`
-      + '<input id="rtbcPIN_CODE" value="******"><button id="RadButtonOK" onclick="parent.okPressed += 1">確定</button><script>window.$find = () => ({});<\\/script>';
+      + `<input id="rtbcPIN_CODE" value="${window.sendTo[2] === undefined ? '******' : window.sendTo[2]}"><button id="RadButtonOK" onclick="parent.pressOk()">確定</button><script>window.$find = () => ({});<\\/script>`;
+    f.id = 'send-win';
     document.body.appendChild(f);
   };
+  // 按下「確定」後視窗關掉、公文離開，上方選單的「傳送」也跟著不見
+  window.pressOk = () => { window.okPressed += 1; setTimeout(() => document.getElementById('send-win').remove(), 50); };
   document.getElementById('b-sign').addEventListener('click', () => { document.getElementById('side').hidden = false; });
   // 模擬承辦人的檔號比較晚才載入：開始填便簽之後才出現
   window.addEventListener('message', (ev) => {
@@ -93,7 +96,14 @@ STUB = """
       },
       onChanged: { addListener: (f) => listeners.push(f) },
     },
-    runtime: { sendMessage: () => Promise.resolve({}) },
+    // 背景程式代按「確定」：照座標點下去，跟真的滑鼠一樣要點得到按鈕
+    runtime: { sendMessage: (m) => {
+      if (!m || m.type !== 'GW_TRUSTED_CLICK') return Promise.resolve({});
+      const f = document.elementFromPoint(m.x, m.y);
+      const r = f.getBoundingClientRect();
+      f.contentDocument.elementFromPoint(m.x - r.left - f.clientLeft, m.y - r.top - f.clientTop).click();
+      return Promise.resolve({ ok: true });
+    } },
   };
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (o) { const r = attach.call(this, { ...o, mode: 'open' }); window.__root = r; return r; };
@@ -130,6 +140,8 @@ MULTI = {'label': '出差研習', 'text': '擬：\n1.職將報名參加研習\n2
 
 
 RESEND = {'label': '直接往下送', 'resend': True, 'fileClass': '', 'level': ''}
+ONWARD = {**RESEND, 'autoSend': True}  # 勾著「填好後自動傳送」
+BOSS = ['陳核', '教務主任王小明']
 
 
 def flow(*times):
@@ -220,6 +232,18 @@ async def main():
             'nextco': case(browser, para(HAND), [RESEND], send_to=['會辦', '總務處王小明']),
             'nextblank': case(browser, para('&nbsp;'), [RESEND], send_to=['陳核', '校長王小明']),
             'nextfail': case(browser, para(HAND), [RESEND]),
+            'go': case(browser, para(HAND), [ONWARD], tree=BACK, send_to=BOSS),
+            'goagain': case(browser, para(HAND), [{**ONWARD, 'again': True}], send_to=BOSS),
+            'goco': case(browser, para(HAND), [ONWARD], tree=BACK, send_to=['會辦', '總務處王小明']),
+            'goback': case(browser, para(HAND), [ONWARD], tree=BACK, send_to=['退回', '教務主任王小明']),
+            'godec': case(browser, para(HAND), [{**ONWARD, 'allowDecisionSend': True}], tree=BACK, send_to=['決行', '教務主任王小明']),
+            'golevel': case(browser, para(HAND), [ONWARD], tree=BACK + '<span id="決行層級">第二層決行</span>', send_to=['陳核', '校長王小明']),
+            'gotop': case(browser, para(HAND), [ONWARD], tree=BACK + '<span id="決行層級">第一層決行</span>', send_to=['陳核', '校長王小明']),
+            'gopin': case(browser, para(HAND), [ONWARD], tree=BACK, send_to=[*BOSS, '']),
+            'gonone': case(browser, para(HAND), [ONWARD], tree=BACK, send_to=['陳核', '']),
+            'gofirst': case(browser, para(HAND), [ONWARD], send_to=BOSS),
+            'gofirstno': case(browser, para(HAND), [ONWARD], accept=False, send_to=BOSS),
+            'goblank': case(browser, para('&nbsp;'), [ONWARD], send_to=BOSS),
             'sent': case(browser, para('&nbsp;'), [SIMPLE], between=SENT_MSG),
             'rvsent': case(browser, para('&nbsp;'), [REVIEW], between=SENT_MSG),
         }
@@ -291,8 +315,8 @@ async def main():
     asked, s = done['rvback'][0]
     check('受會／會核本來就有別人簽過 → 不多問', not asked and s['sign'] and s['sign']['ok'] is True, [asked, s])
     asked, s = done['next'][0]
-    check('直接往下送 → 只打開傳送視窗，便簽、檔號都沒動', not asked and s['paper'] == HAND and s['log'] == {'file': 0, 'save': 0, 'send': 1} and s['level'] == 0, [asked, s])
-    check('直接往下送 → 不會代按「確定」，並寫出目前的傳送方式和對象', s['ok'] == 0 and '還沒送出' in s['toast'] and '陳核 → 校長王小明' in s['toast'] and not s['err'], s)
+    check('沒勾自動傳送，直接往下送 → 只打開傳送視窗，便簽、檔號都沒動', not asked and s['paper'] == HAND and s['log'] == {'file': 0, 'save': 0, 'send': 1} and s['level'] == 0, [asked, s])
+    check('沒勾自動傳送，直接往下送 → 不會代按「確定」，並寫出目前的傳送方式和對象', s['ok'] == 0 and '還沒送出' in s['toast'] and '陳核 → 校長王小明' in s['toast'] and not s['err'], s)
     check('直接往下送 → 清單不會顯示已送出，也不寫出對象姓名', s['sign'] and s['sign']['sent'] is False and '王小明' not in s['sign']['msg'] and not s['sent'], s['sign'])
     asked, s = done['nextco'][0]
     check('公文系統預設又是會辦 → 提醒改選「陳核」', s['ok'] == 0 and '改選「陳核」' in s['toast'], s)
@@ -300,6 +324,28 @@ async def main():
     check('便簽還是空的 → 不打開傳送，請老師先簽辦', s['log'] == zero and s['err'] and '還沒簽辦過' in s['toast'], s)
     asked, s = done['nextfail'][0]
     check('傳送視窗沒開出來 → 顯示原因，不當成完成', s['err'] and '沒有開出來' in s['toast'] and s['sign']['ok'] is False, s)
+
+    # 勾著自動傳送：核對無誤就一路送出去，有疑慮才停（2026-12-31 使用者實機回報：都帶對了還要自己按確定）
+    asked, s = done['go'][0]
+    check('勾了自動傳送，直接往下送 → 核對是陳核就自動按一次「確定」，不多問', not asked and s['ok'] == 1 and s['log']['send'] == 1 and not s['err'], [asked, s])
+    check('自動往下送 → 便簽、檔號、決行層級都沒動，也不重新存檔', s['paper'] == HAND and s['log'] == {'file': 0, 'save': 0, 'send': 1} and s['level'] == 0, s)
+    check('自動往下送 → 清單顯示已送出、不寫對象姓名，並記下文號', s['sign'] and s['sign']['ok'] is True and s['sign']['sent'] is True and '已往下送' in s['sign']['msg'] and '王小明' not in s['sign']['msg'] and s['sent'] == ['1150007509'], s)
+    asked, s = done['goagain'][0]
+    check('清單已經標記送出過 → 頁面讀不到簽核意見也不多問，照樣送出', not asked and s['ok'] == 1 and s['sign']['sent'] is True, [asked, s])
+    asked, s = done['gotop'][0]
+    check('第一層決行、對象是校長 → 照樣送出', not asked and s['ok'] == 1, [asked, s])
+    for key, name, hint in (('goco', '系統預設又是會辦', '改選「陳核」'), ('goback', '傳送方式是退回', '退回'), ('godec', '傳送方式是決行（就算允許自動決行）', '決行'),
+                            ('golevel', '便簽是第二層決行，對象卻是校長', '校長'), ('gonone', '傳送對象空白', '傳送對象是空的')):
+        asked, s = done[key][0]
+        check(f'{name} → 停下來不代按，說明還沒送出和原因', s['ok'] == 0 and '還沒送出' in s['toast'] and hint in s['toast'] and s['sign'] and s['sign']['sent'] is False and not s['sent'], s)
+    asked, s = done['gopin'][0]
+    check('PIN 沒記住 → 不代按，請老師自己輸入，也不會說沒打開傳送', s['ok'] == 0 and 'PIN' in s['toast'] and '沒有打開傳送' not in s['toast'] and s['sign']['sent'] is False, s)
+    asked, s = done['gofirst'][0]
+    check('看不出送出過 → 先問一次，按「確定」才送', len(asked) == 1 and '會辦' in asked[0] and s['ok'] == 1, [asked, s])
+    asked, s = done['gofirstno'][0]
+    check('看不出送出過，按「取消」→ 連傳送視窗都不開，不當成出錯', len(asked) == 1 and s['log'] == zero and s['ok'] == 0 and '沒有送出' in s['toast'] and not s['err'] and s['sign']['sent'] is False, [asked, s])
+    asked, s = done['goblank'][0]
+    check('勾了自動傳送但便簽是空的 → 不問也不送', not asked and s['log'] == zero and s['ok'] == 0 and '還沒簽辦過' in s['toast'], [asked, s])
     check('主辦公文送出後 → 記下文號，回來時清單才認得', done['sent'][0][1]['sentAfter'] == ['1150007509'], done['sent'][0][1])
     check('會辦意見送出 → 不記（受會公文不會回到主辦清單）', done['rvsent'][0][1]['sentAfter'] == [], done['rvsent'][0][1])
 

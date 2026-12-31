@@ -993,9 +993,17 @@
       : user !== '檔管人員' ? '傳送對象不是「檔管人員」，請自己確認' : ''), '歸檔：');
   }
 
-  // 會辦回來的公文「直接往下送」：便簽一個字都不動，只打開傳送視窗。
-  // 會辦完成後公文系統預設帶出哪一種傳送方式、給誰，各校流程不同，所以一定由老師看過自己按確定
-  async function openSendOnly() {
+  // 會辦回來的公文「直接往下送」能不能代按確定：只有陳核／核稿、對象不是空的才送，其他都停下來給老師看。
+  // 會辦已經完成，系統若又帶出「會辦」就是要重跑一次；「決行」一律由老師自己按
+  function checkOnward(evn, user) {
+    if (/^會辦/.test(evn)) return '公文系統預設又要送會辦。會辦已經完成的話，請把傳送方式改選「陳核」再按「確定」';
+    if (/^決行/.test(evn)) return '傳送方式是「決行」，請看過沒問題再自己按「確定」';
+    return checkSendSignTarget(evn, user, { fileNoKept: true }, paperLevel());
+  }
+  // 會辦回來的公文「直接往下送」：便簽一個字都不動。
+  // 沒勾自動傳送：只打開傳送視窗。有勾：核對沒問題就按確定，有疑慮時視窗留著並說明原因（why）
+  // 2026-12-31 使用者實機確認：會辦完成後系統帶出的是「陳核 → 主任」
+  async function sendOnward(job) {
     await waitFor(() => window.CKEDITOR && document.readyState === 'complete' && !inPostBack(window), 20000);
     preflightGuard();
     if (hasTopMenu('傳送歸檔')) throw new Error('這份公文已經在「決行」階段，不用再往下送（請改點左下角藍色「🗄 一鍵歸檔」）');
@@ -1003,7 +1011,25 @@
       if (isBlankEditorScreen()) throw new Error('這份公文的編輯畫面整個空白（沒有載入來文也沒有便簽，常見於前次存檔中斷或公文系統後端暫存卡檔）');
       throw new Error('這份公文的便簽還是空的，看起來還沒簽辦過，所以沒有打開傳送。請先選範本簽辦');
     }
-    return sendNext('傳送', null, '', true);
+    if (!job.autoSend) return { ...(await sendNext('傳送', null, '', true)), sent: false, why: '' };
+    // 清單沒標記、頁面也看不出有人簽過：可能是還沒簽辦完的草稿，問過再送
+    if (!job.again && !(await waitFor(() => signedCount() >= 2, 3000))
+      && !window.confirm('看不出這份公文已經送出去簽核過\n\n● 會辦已經完成：按「確定」，便簽不更動，核對傳送對象後自動送出\n● 還沒簽辦完：按「取消」，不會送出')) {
+      throw Object.assign(new Error('已取消：便簽沒有更動，也沒有送出'), { gwCancelled: true });
+    }
+    const to = { evn: '', user: '', sent: false, why: '' };
+    let opened = false;
+    try {
+      await sendNext('傳送', (evn, user) => {
+        opened = true;
+        Object.assign(to, { evn, user, why: checkOnward(evn, user) });
+        return to.why;
+      }, '');
+      to.sent = true;
+    } catch (e) {
+      if (!to.why) throw Object.assign(e, { gwOpened: opened });
+    }
+    return to;
   }
 
   // 上方選單有沒有這一項（新增、還沒存過的便簽，選單只有「檔案／簽稿／檢視」，存檔後才出現「傳送」）
@@ -1297,10 +1323,10 @@
     const job = ev.data.job || {};
     if (job.resend) {
       try {
-        const to = await openSendOnly();
-        window.postMessage({ type: 'GW_RESEND_DONE', ok: true, evn: to.evn, user: to.user }, '*');
+        const to = await sendOnward(job);
+        window.postMessage({ type: 'GW_RESEND_DONE', ok: true, ...to }, '*');
       } catch (err) {
-        window.postMessage({ type: 'GW_RESEND_DONE', ok: false, msg: String(err && err.message || err) }, '*');
+        window.postMessage({ type: 'GW_RESEND_DONE', ok: false, msg: String(err && err.message || err), opened: !!(err && err.gwOpened), cancelled: !!(err && err.gwCancelled) }, '*');
       } finally {
         busy = false;
       }

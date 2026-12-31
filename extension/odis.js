@@ -1778,7 +1778,7 @@
     const meta = rowMeta(tr);
     const docNo = meta.docNo;
     const again = !isReview && wasSent(tr);
-    const nextBtn = isReview ? '' : `<button type="button" class="gw-sm-next${again ? ' main' : ''}">📤 ${again ? '會辦完成，直接往下送' : '會辦回來的？直接往下送'}<small>便簽不更動，幫您打開傳送視窗，看過對象再自己按確定</small></button>`;
+    const nextBtn = isReview ? '' : `<button type="button" class="gw-sm-next${again ? ' main' : ''}">📤 ${again ? '會辦完成，直接往下送' : '會辦回來的？直接往下送'}<small></small></button>`;
     // 會辦只填意見，沒設定常用檔號也能用；主辦簽辦一定要有檔號
     const ready = isReview ? T.length > 0 : (!!globalThis.GW_CONFIGURED && baseT.length && C.length);
     const rec = ready && globalThis.GW_RECOMMEND_TEMPLATE ? globalThis.GW_RECOMMEND_TEMPLATE(T, meta.subject) : null;
@@ -1806,8 +1806,15 @@
     let firstSignGuardActive = false;
     let autoTouched = false;
     const autoInput = m.querySelector('input[name=gw-auto]');
+    // 「直接往下送」跟著下面的「自動傳送」勾選走，按之前就看得出會不會自動送出
+    const syncNext = () => {
+      const s = m.querySelector('.gw-sm-next small');
+      if (s) s.textContent = autoInput && autoInput.checked ? '便簽不更動，核對是陳核就自動送出，有疑慮會停下來' : '便簽不更動，幫您打開傳送視窗，看過對象再自己按確定';
+    };
+    syncNext();
     if (autoInput) {
       autoInput.addEventListener('change', () => {
+        syncNext();
         autoTouched = true;
         firstSignGuardActive = false;
         const fgSlot = m.querySelector('.gw-sm-firstguard-slot');
@@ -1828,15 +1835,16 @@
       if (nx) {
         const open = tr.querySelector(SEL_EDMS_OPEN);
         if (!open) { nx.textContent = '找不到這列的「公文製作」按鈕'; return; }
+        const autoSend = !!(autoInput && autoInput.checked);
         try {
-          await chrome.storage.local.set({ pendingSign: { docNo, ts: Date.now(), label: '直接往下送', resend: true } });
+          await chrome.storage.local.set({ pendingSign: { docNo, ts: Date.now(), label: '直接往下送', resend: true, again, autoSend } });
         } catch (err) {
           if (isCtxInvalid(err)) { showReloadCard(doc); closeSignMenu(); return; }
           nx.textContent = '擴充功能已更新，請重新整理公文系統'; return;
         }
         closeSignMenu();
         const note = tr.querySelector('.gw-msg');
-        if (note) note.textContent = '📤 開啟公文製作，準備打開傳送視窗…';
+        if (note) note.textContent = autoSend ? '📤 開啟公文製作，核對後自動往下送…' : '📤 開啟公文製作，準備打開傳送視窗…';
         open.click();
         return;
       }
@@ -1885,6 +1893,7 @@
           firstSignGuardActive = guard;
           if (cb && !autoTouched) {
             cb.checked = typeof st.signAutoSend === 'boolean' ? st.signAutoSend : !guard;
+            syncNext();
           }
           const fgSlot = m.querySelector('.gw-sm-firstguard-slot');
           if (fgSlot && guard && !autoTouched) {
