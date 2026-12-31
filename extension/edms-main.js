@@ -663,16 +663,29 @@
    * 多行內容 → 公文系統自己的項次結構（跟在欄位裡按 Enter 產生的一樣，會有「一、」懸掛縮排）：
    *   擬：<ol class="rootlist" item-level="1"><li class="item-1" data-bullet="一、" data-ordinal="1">…</li>…</ol>
    * 範本裡用「1.」「2.」開頭的行當項次，其他行照原樣（用 <br> 換行）。
+   * 「115.12.31 前」「12.31 前」「1.5 小時」「1、2 年級」是日期或數字，不是項次，前面的數字要留著。
    */
   const CN_ORD = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
+  // 這一行是項次就回傳「1.」後面的文字，不是就回傳 null；done 是前面已經有幾項
+  function itemText(lines, i, done) {
+    const m = lines[i].match(/^\s*(\d+)\s*[.．、](\s*)(.*)$/);
+    if (!m) return null;
+    const [, num, gap, rest] = m;
+    if (gap || !/^\d/.test(rest)) return rest; // 點後面不是緊接數字，一定是項次
+    if (Number(num) !== done + 1) return null; // 緊接數字時，號碼要接得上才算（115.12.31、12.31）
+    if (/^\d{1,2}\s*(?:以前|之前|前|止|起|[（(]|$)/.test(rest)) return null; // 1.5 前、1.5（一）
+    if (/^(?:\d{2,3}\s*學?年(?!級)|\d{1,2}\s*月|\d{3}[.．]\d)/.test(rest)) return rest; // 1.115年1月5日、1.3月5日、1.115.12.31
+    // 剩下的（1.5 小時／1.5位老師）看不出來：前後還有別的項次才算
+    return done || lines.slice(i + 1).some((l) => /^\s*2\s*[.．、]/.test(l)) ? rest : null;
+  }
   function contentHtml(text) {
     const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const lines = text.split('\n');
     const head = [];
     const items = [];
-    for (const line of lines) {
-      const m = line.match(/^\s*\d+\s*[.．、]\s*(.*)$/);
-      if (m) items.push(esc(m[1]));
+    for (const [i, line] of lines.entries()) {
+      const item = itemText(lines, i, items.length);
+      if (item !== null) items.push(esc(item));
       else if (items.length) items[items.length - 1] += '<br>' + esc(line); // 項次後面的續行
       else head.push(esc(line));
     }
@@ -680,6 +693,7 @@
     const lis = items.map((t, i) => `<li class="item-1" data-bullet="${CN_ORD[i] || String(i + 1)}、" data-ordinal="${i + 1}">${t}</li>`).join('');
     return head.join('<br>') + `<ol class="rootlist" contenteditable="true" item-level="1" unselectable="off">${lis}</ol>`;
   }
+  window.__gwContentHtml = contentHtml; // 給測試用
 
   // 便簽上已經寫了什麼：空白便簽只有一個 &nbsp;；按 Enter 會多出沒有 id 的同名段落，要一起看（2026-11 實機）
   const squash = (s) => String(s || '').replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, '');

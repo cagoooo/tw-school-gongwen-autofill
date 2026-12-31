@@ -36,6 +36,7 @@ BASIC = [
     ['node', 'test/odis-batch-pagination.js', 'extension/odis.js'],
     ['node', 'test/odis-toggle.js', 'extension/odis.js'],
     ['node', 'test/edms-fileno.js', 'extension/edms-main.js'],
+    ['node', 'test/edms-items.js', 'extension/edms-main.js'],
     ['node', 'test/edms-send.js', 'extension/edms-main.js'],
     ['node', 'test/incoming-time.js', 'extension/edms-main.js'],
     ['node', 'test/setup-fix.js', 'extension'],

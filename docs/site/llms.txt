@@ -20,7 +20,7 @@
 
 - 作者：阿凱老師（桃園市龍潭區石門國民小學資訊組長）
 - 專區入口：https://cagoooo.github.io/Akai/
-- 授權：MIT License（Chrome Manifest V3，v2.0.9）
+- 授權：MIT License（Chrome Manifest V3，v2.0.10）
 
 ## 核心功能
 
@@ -38,6 +38,7 @@
 - 苗栗縣（SPEED30 簽辦範本、待歸檔核對、附件整理與校網公告草稿）：https://github.com/mihozip/miaoli-speed30-helper（安裝與下載：https://github.com/mihozip/miaoli-speed30-helper/blob/master/INSTALL.md，@mihozip）
 - 臺中市（ODIS／EDMS 簽辦、會辦、歸檔與校務系統公告）：https://github.com/jung915st/tw-school-gongwen-autofill/tree/taichung（安裝與下載：https://github.com/jung915st/tw-school-gongwen-autofill/blob/taichung/taichung/README.md，@jung915st）
 - 彰化縣（ODIS／EDMS 簽辦、會辦、歸檔、轉寄、校網公告與教育處公告轉校網）：https://github.com/hspsICT/tw-school-gongwen-autofill/tree/changhua（Chrome 商店：https://chromewebstore.google.com/detail/ggcgnhbnjebfdpojhiojieidlgojmbhh，安裝與下載：https://github.com/hspsICT/tw-school-gongwen-autofill/blob/changhua/changhua/README.md，@hspsICT）
+- 嘉義縣（ODIS／EDMS 簽辦、會辦、歸檔、轉寄、TadNews 校網公告與 LINE 公告）：https://github.com/anchcobe/cyc-school-gongwen-autofill（安裝與下載：https://github.com/anchcobe/cyc-school-gongwen-autofill#%E4%B8%894-%E6%AD%A5%E9%A9%9F%E5%AE%89%E8%A3%9D%E6%95%99%E5%AD%B8，@anchcobe）
 - 高雄市（第三代公文系統簽辦、核稿會辦意見、批次存查與 SWeb 校網）：https://github.com/sj115566/tw-school-gongwen-autofill/tree/feat/kaohsiung（安裝與下載：https://github.com/sj115566/tw-school-gongwen-autofill/blob/feat/kaohsiung/docs/KAOHSIUNG-INSTALL.md，@sj115566）
 - 臺南市（SPEED30 簽辦、歸檔、轉寄與校網公告）：https://github.com/imshikar/tn-school-gongwen-autofill（安裝與下載：https://github.com/imshikar/tn-school-gongwen-autofill#-%E6%9C%AC%E6%A9%9F%E8%BC%89%E5%85%A5%E5%AE%89%E8%A3%9D，@imshikar）
 - 臺南市（SPEED30 一鍵簽辦並傳到下一關、檔號、批次歸檔、校網公告與教育公告轉校網）：https://github.com/mickey811teaching/tainan-gongwen（安裝與下載：https://github.com/mickey811teaching/tainan-gongwen#-%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F%E5%8F%B0%E5%8D%97，@mickey811teaching）
@@ -62,7 +63,7 @@
 
 ## 桃園以外的縣市（如高雄、臺南、新北、臺中、臺北）可以用嗎？
 
-各縣市公文系統網址與表單欄位不同，不能直接套用桃園版；但本專案將超過 60% 的核心模組（台灣公文 PDF 解析、WCAG 2.2 無障礙轉檔、設定頁與轉寄）設計成全台通用，並附外縣市改造實戰手冊。目前社群夥伴已各自維護新北版、新竹市版、苗栗版、臺中版、彰化版、高雄版、三套臺南版與屏東版，其他縣市資訊組長可直接 Fork 並依手冊改裝
+各縣市公文系統網址與表單欄位不同，不能直接套用桃園版；但本專案將超過 60% 的核心模組（台灣公文 PDF 解析、WCAG 2.2 無障礙轉檔、設定頁與轉寄）設計成全台通用，並附外縣市改造實戰手冊。目前社群夥伴已各自維護新北版、新竹市版、苗栗版、臺中版、彰化版、嘉義版、高雄版、三套臺南版與屏東版，其他縣市資訊組長可直接 Fork 並依手冊改裝
 
 ## 我們學校不是 XOOPS 或 NSS 校網，也能用無障礙轉檔嗎？
 
