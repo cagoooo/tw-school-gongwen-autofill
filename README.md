@@ -113,7 +113,7 @@ flowchart LR
 | 縣市 | 版本 | 維護者 |
 |---|---|---|
 | 桃園市 | 本專案 | 阿凱老師 |
-| 新北市 | [新北版・公務雲 SPEED 簽辦、會辦、判存、Gmail 與 RPage 校網（ntpc-gongwen-autofill）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill)｜[安裝與下載](https://github.com/waibaba-fifi/ntpc-gongwen-autofill#%E5%AE%89%E8%A3%9D%E8%88%87%E8%A8%AD%E5%AE%9A) | [@waibaba-fifi](https://github.com/waibaba-fifi) |
+| 新北市 | [新北版・公務雲 SPEED 簽辦、會辦、判存、Gmail 與 RPage 校網（ntpc-gongwen-autofill）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill)｜[Chrome 商店安裝](https://chromewebstore.google.com/detail/dlmjaobgjlgiagpgdiiifdelenekndoj)｜[安裝與下載](https://github.com/waibaba-fifi/ntpc-gongwen-autofill#%E5%AE%89%E8%A3%9D%E8%88%87%E8%A8%AD%E5%AE%9A) | [@waibaba-fifi](https://github.com/waibaba-fifi) |
 | 新竹市 | [新竹市版・ODIS／EDMS 簽辦、會辦、歸檔、紅綠燈快篩與 NSS 校網公告（feat/hsinchu-city）](https://github.com/hhjht11005-ZJ/tw-school-gongwen-autofill/tree/feat/hsinchu-city)｜[安裝與下載](https://github.com/hhjht11005-ZJ/tw-school-gongwen-autofill/blob/feat/hsinchu-city/docs/HSINCHU-INSTALL.md) | [@hhjht11005-ZJ](https://github.com/hhjht11005-ZJ) |
 | 苗栗縣 | [苗栗版・SPEED30 簽辦範本、待歸檔核對、附件整理與校網公告草稿（miaoli-speed30-helper）](https://github.com/mihozip/miaoli-speed30-helper)｜[安裝與下載](https://github.com/mihozip/miaoli-speed30-helper/blob/master/INSTALL.md) | [@mihozip](https://github.com/mihozip) |
 | 臺中市 | [臺中版・ODIS／EDMS 簽辦、會辦、歸檔與校務系統公告（taichung）](https://github.com/jung915st/tw-school-gongwen-autofill/tree/taichung)｜[安裝與下載](https://github.com/jung915st/tw-school-gongwen-autofill/blob/taichung/taichung/README.md) | [@jung915st](https://github.com/jung915st) |
